@@ -12,8 +12,6 @@ None of the files in `/usr/share/libfprint/validity/` are stored in this repo, a
 
 2. **`6_07f_lenovo_mis_qm.xpfwext`** — extracted via `innoextract` from Lenovo's official Windows driver installer [`nz3gf07w.exe`](https://download.lenovo.com/pccbbs/mobiles/nz3gf07w.exe) (SHA-512 verified before extraction, SHA-256 verified after).
 
-## Snippets
-
 ### Verify installed blobs
 
 Using the helper script (checks SHA-256 + HMAC-SHA256):
@@ -40,6 +38,7 @@ bee4814c74c5f1effe5dc26772c7531dbb1a14c70647cb8a14c8233a1cd0a72a  fw_pubkey_x.bi
 9bccbf4b561a4c3dda02a4dfd93c8fc5d12bcc46899b3b9ddd2d71a446941965  tls_password.bin
 EOF
 ```
+## Or install blobs manually
 
 ### Extract manually from a local `python-validity` clone
 

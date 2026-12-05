@@ -24,6 +24,8 @@ If your reader has never been initialized before (fresh hardware or wiped Window
 ./install.sh --install-deps --init-sensor
 ```
 
+Run `./install.sh --dry-run` first if you want to see every file and command it touches before confirming. Remote downloads are pinned to exact commits/checksums (`python-validity` files are parsed as text and never executed, and the Lenovo driver + extracted firmware are SHA-512/SHA-256 verified). Patch provenance is in [`patches/UPSTREAM.md`](patches/UPSTREAM.md).
+
 Then enroll as usual:
 
 ```bash

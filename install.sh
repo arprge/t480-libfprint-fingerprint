@@ -11,6 +11,8 @@ SKIP_VERSIONLOCK=0
 SKIP_DATA=0
 INSTALL_DEPS=0
 INIT_SENSOR=0
+DRY_RUN=0
+ASSUME_YES=0
 
 usage() {
     cat <<EOF
@@ -22,6 +24,8 @@ Options:
   --skip-data         Skip downloading/extracting /usr/share/libfprint/validity/ blobs
   --init-sensor       Allow one-time flash write/pairing for a fresh, uninitialized sensor
   --no-versionlock    Do not pin libfprint with dnf versionlock
+  --dry-run           Print planned system changes and exit without modifying anything
+  -y, --yes           Skip interactive confirmation prompt
   -h, --help          Show this help message
 EOF
 }
@@ -33,10 +37,41 @@ while [[ $# -gt 0 ]]; do
         --skip-data) SKIP_DATA=1; shift ;;
         --init-sensor) INIT_SENSOR=1; shift ;;
         --no-versionlock) SKIP_VERSIONLOCK=1; shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        -y|--yes) ASSUME_YES=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
     esac
 done
+
+cat <<EOF
+Planned actions:
+  1. $( [[ "$SKIP_BUILD" -eq 0 ]] && echo "Build patched libfprint RPM from Fedora's current SRPM" || echo "Use existing RPM in $TOPDIR/RPMS/" )
+  2. Install patched libfprint + stock fprintd + fprintd-pam via dnf
+  3. Install S3 wake hooks:
+       - /etc/udev/rules.d/61-validity-no-persist.rules
+       - /usr/lib/systemd/system-sleep/fprintd-reset
+       - /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
+  4. Enable PAM fingerprint support via 'authselect enable-feature with-fingerprint'
+  5. $( [[ "$SKIP_VERSIONLOCK" -eq 0 ]] && echo "Pin libfprint with dnf versionlock" || echo "Skip dnf versionlock" )
+  6. $( [[ "$SKIP_DATA" -eq 0 ]] && echo "Verify/populate /usr/share/libfprint/validity/ (SHA-256/SHA-512 checked)" || echo "Skip validity data extraction" )
+  7. $( [[ "$INIT_SENSOR" -eq 1 ]] && echo "Temporarily allow flash writes under /run to pair a fresh sensor, then re-lock" || echo "Keep flash-write gate locked (existing pairing preserved)" )
+EOF
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo ""
+    echo "Dry run complete — no changes made."
+    exit 0
+fi
+
+if [[ "$ASSUME_YES" -eq 0 && -t 0 ]]; then
+    echo ""
+    read -r -p "Proceed? [y/N] " reply
+    case "$reply" in
+        [yY]|[yY][eE][sS]) ;;
+        *) echo "Aborted."; exit 0 ;;
+    esac
+fi
 
 DNF="$(command -v dnf5 || command -v dnf)"
 SUDO=""

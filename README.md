@@ -1,6 +1,6 @@
-# fedora-libfprint-validity
+# t480-libfprint-fingerprint
 
-Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fingerprint reader (ThinkPad T480, T480s, X1C6, X280, T580, etc.) on Fedora
+Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fingerprint reader on Fedora (I'm on a ThinkPad T480 + Fedora; should also work on T480s, X1C6, X280, T580, etc.)
 
 I got tired of running `python-validity` + `open-fprintd` as a background Python daemon and dealing with suspend/resume issues, so I packaged upstream [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) + [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint) into a Fedora RPM along with the udev/systemd wake fixes for S3
 
@@ -11,8 +11,8 @@ No proprietary Synaptics/Lenovo blobs are in this repo — there's a small scrip
 ## Install
 
 ```bash
-git clone https://github.com/arprge/fedora-libfprint-validity.git
-cd fedora-libfprint-validity
+git clone https://github.com/arprge/t480-libfprint-fingerprint.git
+cd t480-libfprint-fingerprint
 ./install.sh --install-deps
 ```
 

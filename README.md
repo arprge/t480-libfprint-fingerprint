@@ -1,12 +1,12 @@
 # fedora-libfprint-validity
 
-Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fingerprint reader (ThinkPad T480, T480s, X1C6, X280, T580, etc.) on Fedora.
+Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fingerprint reader (ThinkPad T480, T480s, X1C6, X280, T580, etc.) on Fedora
 
-I got tired of running `python-validity` + `open-fprintd` as a background Python daemon and dealing with suspend/resume quirks, so I packaged upstream [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) + [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint) into a Fedora RPM along with the udev/systemd wake fixes that actually make it survive S3 sleep reliably.
+I got tired of running `python-validity` + `open-fprintd` as a background Python daemon and dealing with suspend/resume issues, so I packaged upstream [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) + [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint) into a Fedora RPM along with the udev/systemd wake fixes for S3
 
 With this, `fprintd` only spins up on demand over D-Bus and exits after ~30s idle, the USB reader actually autosuspends, and existing sensor TLS pairing is preserved.
 
-No proprietary Synaptics/Lenovo blobs are in this repo — there's a small script to generate the HMAC-checked `.bin` files locally from `python-validity`.
+No proprietary Synaptics/Lenovo blobs are in this repo — there's a small script to generate the HMAC-checked `.bin` files locally from `python-validity`
 
 ## Install
 
@@ -16,7 +16,7 @@ cd fedora-libfprint-validity
 ./install.sh --install-deps
 ```
 
-`install.sh` grabs Fedora's current `libfprint` SRPM, patches the spec on the fly (no hardcoded Fedora version), builds and installs the RPM alongside stock `fprintd` + `fprintd-pam`, drops in the suspend/resume fixes, enables `with-fingerprint` in `authselect`, and pins `libfprint` with `dnf versionlock`.
+`install.sh` grabs Fedora's current `libfprint` SRPM, patches the spec on the fly, builds and installs the RPM alongside stock `fprintd` + `fprintd-pam`, drops in the suspend/resume fixes, enables `with-fingerprint` in `authselect`, and pins `libfprint` with `dnf versionlock`.
 
 Next, generate `/usr/share/libfprint/validity/` locally:
 
@@ -48,11 +48,6 @@ Out of the box, S3 resume tends to break `06cb:009a` because xHCI does a warm re
 - `system/61-validity-no-persist.rules` sets `power/persist=0` so the kernel does a clean USB re-enumeration on wake (while keeping `power/control=auto` autosuspend).
 - `system/fprintd-reset` stops any lingering `fprintd` on resume so D-Bus spawns a fresh one.
 - `system/10-wait-usb.conf` adds a tiny bash `ExecStartPre` wait loop (20ms steps, up to 0.8s) so `fprintd` doesn't race the USB bus on wake and throw a lock-screen error popup. Adds 0ms on normal `sudo`/lock.
-
-## Quirks
-
-- The indicator LED doesn't light up while scanning on `06cb:009a` even though the command succeeds. Cosmetic only — scanning works fine.
-- `fprintd-verify` only gives you one try and is picky about light/off-center taps; `sudo` and lock screens retry normally.
 
 ## Updating / Rebasing
 

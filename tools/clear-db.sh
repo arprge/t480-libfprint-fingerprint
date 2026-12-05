@@ -11,7 +11,12 @@ TARGET_USER="${1:-${SUDO_USER:-$USER}}"
 BIN="$SCRIPT_DIR/clean-chip-prints"
 
 if [[ ! -x "$BIN" ]]; then
+    if ! pkg-config --exists libfprint-2 2>/dev/null; then
+        echo "Error: libfprint-2 development headers not found (install libfprint-devel first)." >&2
+        exit 1
+    fi
     echo "==> Compiling clean-chip-prints..."
+    # shellcheck disable=SC2046
     cc -O2 -Wall -Wextra "$SCRIPT_DIR/clean-chip-prints.c" \
         $(pkg-config --cflags --libs libfprint-2) -o "$BIN"
 fi

@@ -38,6 +38,20 @@ if [[ -z "$DNF" ]]; then
     exit 1
 fi
 
+SUDO=""
+if [[ "${EUID}" -ne 0 ]]; then
+    SUDO="sudo"
+fi
+
+if [[ "$INSTALL_DEPS" -eq 1 ]]; then
+    echo "==> Ensuring rpm-build and dnf plugins are installed..."
+    if [[ "$(basename "$DNF")" == "dnf5" ]]; then
+        $SUDO "$DNF" install -y rpm-build dnf5-plugins
+    else
+        $SUDO "$DNF" install -y rpm-build dnf-plugins-core
+    fi
+fi
+
 rm -rf "$TOPDIR"
 mkdir -p "$TOPDIR"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
 
@@ -60,7 +74,7 @@ python3 "$ROOT_DIR/scripts/patch-spec.py" --tag "$RELEASE_TAG" "$SPEC"
 
 if [[ "$INSTALL_DEPS" -eq 1 ]]; then
     echo "==> Installing build dependencies..."
-    sudo "$DNF" builddep -y "$SPEC"
+    $SUDO "$DNF" builddep -y "$SPEC"
 fi
 
 if [[ "$MODE" == "srpm" ]]; then

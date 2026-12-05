@@ -53,6 +53,9 @@ if [[ -z "$MAIN_RPM" || ! -f "$MAIN_RPM" ]]; then
     exit 1
 fi
 
+echo "==> Clearing any existing libfprint versionlock before installing..."
+$SUDO "$DNF" versionlock delete libfprint 2>/dev/null || true
+
 echo "==> Installing $(basename "$MAIN_RPM") alongside fprintd and fprintd-pam..."
 $SUDO "$DNF" install -y --allow-downgrade "$MAIN_RPM" fprintd fprintd-pam
 
@@ -77,9 +80,8 @@ fi
 
 if [[ "$SKIP_VERSIONLOCK" -eq 0 ]]; then
     echo "==> Pinning libfprint with versionlock (remove once MR !626 lands upstream)..."
-    $SUDO "$DNF" versionlock delete libfprint 2>/dev/null || true
     $SUDO "$DNF" versionlock add libfprint || \
-        echo "Warning: versionlock plugin not installed. Run: sudo $DNF install python3-dnf-plugin-versionlock" >&2
+        echo "Warning: versionlock failed. Ensure dnf5-plugins (or python3-dnf-plugin-versionlock) is installed." >&2
 fi
 
 if [[ ! -f /usr/share/libfprint/validity/06cb_009a/init.bin ]]; then

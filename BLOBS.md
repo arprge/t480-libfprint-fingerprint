@@ -12,15 +12,20 @@ None of the files in `/usr/share/libfprint/validity/` are stored in this repo, a
 
 2. **`6_07f_lenovo_mis_qm.xpfwext`** — extracted via `innoextract` from Lenovo's official Windows driver installer [`nz3gf07w.exe`](https://download.lenovo.com/pccbbs/mobiles/nz3gf07w.exe) (SHA-512 verified before extraction, SHA-256 verified after).
 
-## Verify your installed blobs
+## Snippets
+
+### Verify installed blobs
+
+Using the helper script (checks SHA-256 + HMAC-SHA256):
 
 ```bash
 python3 scripts/extract-validity-data.py --verify
 ```
 
-Or independently with `sha256sum`:
+Or independently with `sha256sum` (no Python script involved):
 
-```text
+```bash
+(cd /usr/share/libfprint/validity && sha256sum -c) <<'EOF'
 943569128f8190481ba32c06276e2f9912324a60f882b4a0102c0224f259a680  06cb_009a/db_write_enable.bin
 a2d545c2d69c3657f06d3583e95c17caea25ba62fdab8ea7bb194d2b7c92f4c4  06cb_009a/init.bin
 af4e9f35aa6c432a6556d743a5e4da8539f3d8c105f6243820e8bab3b32d9704  06cb_009a/init_clean_slate.bin
@@ -33,4 +38,25 @@ bee4814c74c5f1effe5dc26772c7531dbb1a14c70647cb8a14c8233a1cd0a72a  fw_pubkey_x.bi
 1a7b19fda262fd6b9779c0f94491f3a059489e529e6ad6d15853b501cbe7c822  partition_sig_0090.bin
 42e7cb9afc2ead80b4c1e2edfc12db4f79a4c652f32327e899a46f849eb2c0da  partition_sig_standard.bin
 9bccbf4b561a4c3dda02a4dfd93c8fc5d12bcc46899b3b9ddd2d71a446941965  tls_password.bin
+EOF
+```
+
+### Extract manually from a local `python-validity` clone
+
+```bash
+git clone --depth 1 https://github.com/uunicorn/python-validity.git /tmp/python-validity
+sudo python3 scripts/extract-validity-data.py --source /tmp/python-validity --fetch-firmware
+rm -rf /tmp/python-validity
+```
+
+### Extract `6_07f_lenovo_mis_qm.xpfwext` manually from Lenovo
+
+```bash
+curl -fsSL -A "Mozilla/5.0 (X11; U; Linux)" \
+  -o /tmp/nz3gf07w.exe https://download.lenovo.com/pccbbs/mobiles/nz3gf07w.exe
+echo "a4a4e6058b1ea8ab721953d2cfd775a1e7bc589863d160e5ebbb90344858f147d695103677a8df0b2de0c95345df108bda97196245b067f45630038fb7c807cd  /tmp/nz3gf07w.exe" | sha512sum -c -
+innoextract --output-dir /tmp/lenovo-fw --include 6_07f_lenovo_mis_qm.xpfwext /tmp/nz3gf07w.exe
+sudo install -Dm0644 "$(find /tmp/lenovo-fw -name 6_07f_lenovo_mis_qm.xpfwext | head -n 1)" \
+  /usr/share/libfprint/validity/6_07f_lenovo_mis_qm.xpfwext
+rm -rf /tmp/nz3gf07w.exe /tmp/lenovo-fw
 ```

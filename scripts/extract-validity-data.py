@@ -45,12 +45,68 @@ LENOVO_DRIVER_SHA512 = (
 FWEXT_NAME = "6_07f_lenovo_mis_qm.xpfwext"
 FWEXT_SHA256 = "ed2b1b5818c4072dd5c1a66e5d556888e81e3806ab0fc653164bea823ccfa2b1"
 
+# Expected SHA-256 of every generated runtime file (payload + 32 B HMAC for .bin)
+EXPECTED_OUTPUT_SHA256 = {
+    "06cb_009a/db_write_enable.bin": "943569128f8190481ba32c06276e2f9912324a60f882b4a0102c0224f259a680",
+    "06cb_009a/init.bin": "a2d545c2d69c3657f06d3583e95c17caea25ba62fdab8ea7bb194d2b7c92f4c4",
+    "06cb_009a/init_clean_slate.bin": "af4e9f35aa6c432a6556d743a5e4da8539f3d8c105f6243820e8bab3b32d9704",
+    "06cb_009a/reset.bin": "a928b9e4f014c671c3c8bc0d787424ee13f6f45ae1e67e85b418f5479ea38d76",
+    "6_07f_lenovo_mis_qm.xpfwext": FWEXT_SHA256,
+    "ca_pubkey.bin": "edc24214c954d40cce650b3896c7d4c8c6e73b479ddac830213ca05e731c93ab",
+    "fw_pubkey_x.bin": "bee4814c74c5f1effe5dc26772c7531dbb1a14c70647cb8a14c8233a1cd0a72a",
+    "fw_pubkey_y.bin": "38a4e723c82fee10ae48564294f16a3542294b1f0415ffaaf99b7a1ffa7af3d2",
+    "gwk_sign.bin": "2d5206dd6fbdb62a8d04fa46f13219bfafe2dd8e2e09b21606f6c0fc87c8429c",
+    "partition_sig_0090.bin": "1a7b19fda262fd6b9779c0f94491f3a059489e529e6ad6d15853b501cbe7c822",
+    "partition_sig_standard.bin": "42e7cb9afc2ead80b4c1e2edfc12db4f79a4c652f32327e899a46f849eb2c0da",
+    "tls_password.bin": "9bccbf4b561a4c3dda02a4dfd93c8fc5d12bcc46899b3b9ddd2d71a446941965",
+}
 
-def write_signed(path: Path, payload: bytes) -> None:
+
+def write_signed(root: Path, rel_path: str, payload: bytes) -> None:
+    path = root / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
     digest = hmac.new(HMAC_KEY, payload, hashlib.sha256).digest()
-    path.write_bytes(payload + digest)
-    print(f"  wrote {path} ({len(payload)} B + 32 B HMAC)")
+    blob = payload + digest
+    actual_sha256 = hashlib.sha256(blob).hexdigest()
+    expected_sha256 = EXPECTED_OUTPUT_SHA256.get(rel_path)
+    if expected_sha256 and actual_sha256 != expected_sha256:
+        raise RuntimeError(
+            f"Generated {rel_path} SHA-256 mismatch!\n"
+            f"  expected: {expected_sha256}\n"
+            f"  got:      {actual_sha256}"
+        )
+    path.write_bytes(blob)
+    print(f"  wrote {path} ({len(payload)} B + 32 B HMAC, SHA-256 OK)")
+
+
+def verify_directory(root: Path) -> int:
+    print(f"==> Verifying runtime blobs in {root}...")
+    failed = 0
+    for rel_path, expected_sha256 in sorted(EXPECTED_OUTPUT_SHA256.items()):
+        path = root / rel_path
+        if not path.is_file():
+            print(f"  MISSING  {rel_path}")
+            failed += 1
+            continue
+        data = path.read_bytes()
+        actual_sha256 = hashlib.sha256(data).hexdigest()
+        if actual_sha256 != expected_sha256:
+            print(f"  BAD SHA  {rel_path} (got {actual_sha256})")
+            failed += 1
+            continue
+        if rel_path.endswith(".bin"):
+            payload, mac = data[:-32], data[-32:]
+            expected_mac = hmac.new(HMAC_KEY, payload, hashlib.sha256).digest()
+            if not hmac.compare_digest(mac, expected_mac):
+                print(f"  BAD HMAC {rel_path}")
+                failed += 1
+                continue
+        print(f"  OK       {rel_path}")
+    if failed:
+        print(f"==> Verification failed ({failed} issue(s)).", file=sys.stderr)
+        return 1
+    print("==> All 12 files verified (SHA-256 + HMAC-SHA256 OK).")
+    return 0
 
 
 def extract_unhex(source: str, var_name: str) -> bytes:
@@ -223,6 +279,11 @@ def main() -> int:
         help=f"Download Lenovo's Windows driver and extract verified {FWEXT_NAME} (requires innoextract)",
     )
     parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="Verify SHA-256 and HMAC-SHA256 of existing files in --output and exit",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("/usr/share/libfprint/validity"),
@@ -230,35 +291,44 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.verify:
+        return verify_directory(args.output)
+
     blobs_9a_src, tls_src, init_flash_src = load_sources(args.source, args.fetch)
     print(f"==> Writing HMAC-verified blobs to {args.output}")
 
     # Shared TLS / pairing constants
-    write_signed(args.output / "tls_password.bin", extract_unhexlify(tls_src, "password_hardcoded"))
-    write_signed(args.output / "gwk_sign.bin", extract_unhexlify(tls_src, "gwk_sign_hardcoded"))
-    write_signed(args.output / "ca_pubkey.bin", extract_unhex(tls_src, "crt_hardcoded"))
+    write_signed(args.output, "tls_password.bin", extract_unhexlify(tls_src, "password_hardcoded"))
+    write_signed(args.output, "gwk_sign.bin", extract_unhexlify(tls_src, "gwk_sign_hardcoded"))
+    write_signed(args.output, "ca_pubkey.bin", extract_unhex(tls_src, "crt_hardcoded"))
     write_signed(
-        args.output / "partition_sig_standard.bin",
+        args.output,
+        "partition_sig_standard.bin",
         extract_unhex(init_flash_src, "partition_signature"),
     )
     write_signed(
-        args.output / "partition_sig_0090.bin",
+        args.output,
+        "partition_sig_0090.bin",
         extract_unhex(init_flash_src, "partition_signature_0090"),
     )
 
     fw_x, fw_y = extract_fw_pubkey(tls_src)
-    write_signed(args.output / "fw_pubkey_x.bin", fw_x)
-    write_signed(args.output / "fw_pubkey_y.bin", fw_y)
+    write_signed(args.output, "fw_pubkey_x.bin", fw_x)
+    write_signed(args.output, "fw_pubkey_y.bin", fw_y)
 
     # Device-specific blobs for Synaptics 06cb:009a
-    dev_dir = args.output / "06cb_009a"
-    write_signed(dev_dir / "init.bin", extract_unhex(blobs_9a_src, "init_hardcoded"))
+    write_signed(args.output, "06cb_009a/init.bin", extract_unhex(blobs_9a_src, "init_hardcoded"))
     write_signed(
-        dev_dir / "init_clean_slate.bin",
+        args.output,
+        "06cb_009a/init_clean_slate.bin",
         extract_unhex(blobs_9a_src, "init_hardcoded_clean_slate"),
     )
-    write_signed(dev_dir / "reset.bin", extract_unhex(blobs_9a_src, "reset_blob"))
-    write_signed(dev_dir / "db_write_enable.bin", extract_unhex(blobs_9a_src, "db_write_enable"))
+    write_signed(args.output, "06cb_009a/reset.bin", extract_unhex(blobs_9a_src, "reset_blob"))
+    write_signed(
+        args.output,
+        "06cb_009a/db_write_enable.bin",
+        extract_unhex(blobs_9a_src, "db_write_enable"),
+    )
 
     # Lenovo firmware extension (.xpfwext)
     if args.fetch_firmware:

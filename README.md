@@ -41,7 +41,7 @@ sudo ./tools/clear-db.sh "$USER"
 
 ## What's in the wake fixes
 
-Out of the box, S3 resume tends to break `06cb:009a` because xHCI does a warm reset that leaves the firmware half-wedged, or `fprintd` hands the lock screen a stale USB handle before the device finishes re-enumerating. Three small files fix that:
+Out of the box, S3 resume tends to break `06cb:009a` because xHCI does a warm reset that leaves the firmware half-wedged, or `fprintd` hands the lock screen a stale USB handle before the device finishes re-enumerating. Three small files fix that (pass `--no-wake-fixes` to `install.sh` if you want to skip them):
 
 - `system/61-validity-no-persist.rules` sets `power/persist=0` so the kernel does a clean USB re-enumeration on wake (while keeping `power/control=auto` autosuspend).
 - `system/fprintd-reset` stops any lingering `fprintd` on resume so D-Bus spawns a fresh one.

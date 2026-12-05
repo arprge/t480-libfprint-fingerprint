@@ -9,6 +9,7 @@ TOPDIR="${RPMBUILD_TOPDIR:-$ROOT_DIR/rpmbuild}"
 SKIP_BUILD=0
 SKIP_VERSIONLOCK=0
 SKIP_DATA=0
+SKIP_WAKE_FIXES=0
 INSTALL_DEPS=0
 INIT_SENSOR=0
 DRY_RUN=0
@@ -22,6 +23,7 @@ Options:
   --install-deps      Install RPM build dependencies + innoextract before building
   --skip-build        Skip building RPMs (use already-built RPMs in rpmbuild/RPMS/)
   --skip-data         Skip downloading/extracting /usr/share/libfprint/validity/ blobs
+  --no-wake-fixes     Skip installing S3 suspend/resume udev & systemd hooks
   --init-sensor       Allow one-time flash write/pairing for a fresh, uninitialized sensor
   --no-versionlock    Do not pin libfprint with dnf versionlock
   --dry-run           Print planned system changes and exit without modifying anything
@@ -35,6 +37,7 @@ while [[ $# -gt 0 ]]; do
         --skip-build) SKIP_BUILD=1; shift ;;
         --install-deps) INSTALL_DEPS=1; shift ;;
         --skip-data) SKIP_DATA=1; shift ;;
+        --no-wake-fixes) SKIP_WAKE_FIXES=1; shift ;;
         --init-sensor) INIT_SENSOR=1; shift ;;
         --no-versionlock) SKIP_VERSIONLOCK=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
@@ -48,10 +51,7 @@ cat <<EOF
 Planned actions:
   1. $( [[ "$SKIP_BUILD" -eq 0 ]] && echo "Build patched libfprint RPM from Fedora's current SRPM" || echo "Use existing RPM in $TOPDIR/RPMS/" )
   2. Install patched libfprint + stock fprintd + fprintd-pam via dnf
-  3. Install S3 wake hooks:
-       - /etc/udev/rules.d/61-validity-no-persist.rules
-       - /usr/lib/systemd/system-sleep/fprintd-reset
-       - /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
+  3. $( [[ "$SKIP_WAKE_FIXES" -eq 0 ]] && printf "Install S3 wake hooks:\n       - /etc/udev/rules.d/61-validity-no-persist.rules\n       - /usr/lib/systemd/system-sleep/fprintd-reset\n       - /etc/systemd/system/fprintd.service.d/10-wait-usb.conf" || echo "Skip S3 wake hooks" )
   4. Enable PAM fingerprint support via 'authselect enable-feature with-fingerprint'
   5. $( [[ "$SKIP_VERSIONLOCK" -eq 0 ]] && echo "Pin libfprint with dnf versionlock" || echo "Skip dnf versionlock" )
   6. $( [[ "$SKIP_DATA" -eq 0 ]] && echo "Verify/populate /usr/share/libfprint/validity/ (SHA-256/SHA-512 checked)" || echo "Skip validity data extraction" )
@@ -100,17 +100,21 @@ $SUDO "$DNF" versionlock delete libfprint 2>/dev/null || true
 echo "==> Installing $(basename "$MAIN_RPM") alongside fprintd and fprintd-pam..."
 $SUDO "$DNF" install -y --allow-downgrade "$MAIN_RPM" fprintd fprintd-pam
 
-echo "==> Installing suspend/resume fixes..."
-$SUDO install -Dm0644 "$ROOT_DIR/system/61-validity-no-persist.rules" \
-    /etc/udev/rules.d/61-validity-no-persist.rules
-$SUDO install -Dm0755 "$ROOT_DIR/system/fprintd-reset" \
-    /usr/lib/systemd/system-sleep/fprintd-reset
-$SUDO install -Dm0644 "$ROOT_DIR/system/10-wait-usb.conf" \
-    /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
+if [[ "$SKIP_WAKE_FIXES" -eq 0 ]]; then
+    echo "==> Installing suspend/resume fixes..."
+    $SUDO install -Dm0644 "$ROOT_DIR/system/61-validity-no-persist.rules" \
+        /etc/udev/rules.d/61-validity-no-persist.rules
+    $SUDO install -Dm0755 "$ROOT_DIR/system/fprintd-reset" \
+        /usr/lib/systemd/system-sleep/fprintd-reset
+    $SUDO install -Dm0644 "$ROOT_DIR/system/10-wait-usb.conf" \
+        /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
 
-$SUDO udevadm control --reload
-$SUDO udevadm trigger --subsystem-match=usb --attr-match=idVendor=06cb --attr-match=idProduct=009a || true
-$SUDO systemctl daemon-reload
+    $SUDO udevadm control --reload
+    $SUDO udevadm trigger --subsystem-match=usb --attr-match=idVendor=06cb --attr-match=idProduct=009a || true
+    $SUDO systemctl daemon-reload
+else
+    echo "==> Skipping S3 suspend/resume fixes (--no-wake-fixes)."
+fi
 
 if command -v authselect >/dev/null 2>&1; then
     if ! authselect current 2>/dev/null | grep -q "with-fingerprint"; then

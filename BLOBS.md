@@ -4,7 +4,7 @@ None of the files in `/usr/share/libfprint/validity/` are stored in this repo, a
 
 ## Where they come from
 
-1. **11 `.bin` files** — extracted as plain text (never imported or executed) from `uunicorn/python-validity` pinned at commit `a6bbc21dce7b8b3c3cd92378a0b2579a2fb45920`:
+1. **11 `.bin` files** — extracted as plain text (never imported or executed) from [`uunicorn/python-validity`](https://github.com/uunicorn/python-validity):
    - `tls_password.bin`, `gwk_sign.bin`, `ca_pubkey.bin`, `fw_pubkey_x.bin`, `fw_pubkey_y.bin`: Synaptics' hardcoded factory TLS handshake/certificate constants from `tls.py`.
    - `partition_sig_standard.bin`, `partition_sig_0090.bin`: Flash partition signatures from `init_flash.py`.
    - `06cb_009a/{init,init_clean_slate,reset,db_write_enable}.bin`: Sensor init/reset command sequences for `06cb:009a` from `blobs_9a.py`.

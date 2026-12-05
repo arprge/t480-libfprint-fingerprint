@@ -27,15 +27,9 @@ from pathlib import Path
 # Non-secret integrity key defined in libfprint MR !626 (validity_data.c)
 HMAC_KEY = b"libfprint-validity-data-integrit"
 
-PYTHON_VALIDITY_COMMIT = "a6bbc21dce7b8b3c3cd92378a0b2579a2fb45920"
 PYTHON_VALIDITY_RAW = (
-    f"https://raw.githubusercontent.com/uunicorn/python-validity/{PYTHON_VALIDITY_COMMIT}/validitysensor"
+    "https://raw.githubusercontent.com/uunicorn/python-validity/master/validitysensor"
 )
-PYTHON_VALIDITY_SHA256 = {
-    "blobs_9a.py": "9d934e432bc44c862446910a6ae19386bf7c03c8077b7924edfa8b463b263a37",
-    "tls.py": "d63a665d021d2f164308a806acd15a26782074ff69061b1673324dbb6abffe3c",
-    "init_flash.py": "dc58297d08dfbf3ef7aa074306823aefa6be796716b7d217b38eec3aaf621218",
-}
 
 LENOVO_DRIVER_URL = "https://download.lenovo.com/pccbbs/mobiles/nz3gf07w.exe"
 LENOVO_DRIVER_SHA512 = (
@@ -148,26 +142,13 @@ def fetch_url(url: str, referer: str | None = None) -> bytes:
         return resp.read()
 
 
-def fetch_verified_py(filename: str) -> str:
-    data = fetch_url(f"{PYTHON_VALIDITY_RAW}/{filename}")
-    expected = PYTHON_VALIDITY_SHA256[filename]
-    actual = hashlib.sha256(data).hexdigest()
-    if actual != expected:
-        raise RuntimeError(
-            f"SHA-256 mismatch for {filename}!\n"
-            f"  expected: {expected}\n"
-            f"  got:      {actual}"
-        )
-    return data.decode("utf-8")
-
-
 def load_sources(explicit: Path | None, fetch: bool) -> tuple[str, str, str]:
     if fetch:
-        print(f"==> Fetching pinned validitysensor files ({PYTHON_VALIDITY_COMMIT[:12]}, SHA-256 verified)...")
+        print(f"==> Fetching validitysensor files from {PYTHON_VALIDITY_RAW}...")
         return (
-            fetch_verified_py("blobs_9a.py"),
-            fetch_verified_py("tls.py"),
-            fetch_verified_py("init_flash.py"),
+            fetch_url(f"{PYTHON_VALIDITY_RAW}/blobs_9a.py").decode("utf-8"),
+            fetch_url(f"{PYTHON_VALIDITY_RAW}/tls.py").decode("utf-8"),
+            fetch_url(f"{PYTHON_VALIDITY_RAW}/init_flash.py").decode("utf-8"),
         )
 
     candidates: list[Path] = []

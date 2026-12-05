@@ -2,10 +2,10 @@
 """Generate HMAC-SHA256-verified runtime data files for libfprint's validity driver.
 
 Because upstream libfprint cannot redistribute proprietary Synaptics/Lenovo blobs,
-this script extracts the required blobs locally from an existing `python-validity`
-(`validitysensor` Python package) installation or checkout, appends the 32-byte
-HMAC-SHA256 integrity trailer expected by MR !626, and writes them to
-/usr/share/libfprint/validity/ (or a custom --output directory).
+this script extracts the required blobs locally from `python-validity` (either from
+a local checkout via --source or fetched directly via --fetch), appends the 32-byte
+HMAC-SHA256 integrity trailer expected by MR !626, and optionally downloads and
+extracts Lenovo's 6_07f_lenovo_mis_qm.xpfwext firmware extension via --fetch-firmware.
 
 No proprietary blobs are stored in this repository.
 """
@@ -17,12 +17,27 @@ import hashlib
 import hmac
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
+import urllib.request
 from binascii import unhexlify
 from pathlib import Path
 
 # Non-secret integrity key defined in libfprint MR !626 (validity_data.c)
 HMAC_KEY = b"libfprint-validity-data-integrit"
+
+PYTHON_VALIDITY_RAW = (
+    "https://raw.githubusercontent.com/uunicorn/python-validity/master/validitysensor"
+)
+
+LENOVO_DRIVER_URL = "https://download.lenovo.com/pccbbs/mobiles/nz3gf07w.exe"
+LENOVO_DRIVER_SHA512 = (
+    "a4a4e6058b1ea8ab721953d2cfd775a1e7bc589863d160e5ebbb90344858f147"
+    "d695103677a8df0b2de0c95345df108bda97196245b067f45630038fb7c807cd"
+)
+FWEXT_NAME = "6_07f_lenovo_mis_qm.xpfwext"
+FWEXT_SHA256 = "ed2b1b5818c4072dd5c1a66e5d556888e81e3806ab0fc653164bea823ccfa2b1"
 
 
 def write_signed(path: Path, payload: bytes) -> None:
@@ -63,7 +78,22 @@ def extract_fw_pubkey(tls_source: str) -> tuple[bytes, bytes]:
     return x, y
 
 
-def find_validitysensor_dir(explicit: Path | None) -> Path:
+def fetch_url(url: str, referer: str | None = None) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; U; Linux)"})
+    if referer:
+        req.add_header("Referer", referer)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return resp.read()
+
+
+def load_sources(explicit: Path | None, fetch: bool) -> tuple[str, str, str]:
+    if fetch:
+        print(f"==> Fetching validitysensor sources from {PYTHON_VALIDITY_RAW}...")
+        blobs_9a = fetch_url(f"{PYTHON_VALIDITY_RAW}/blobs_9a.py").decode("utf-8")
+        tls = fetch_url(f"{PYTHON_VALIDITY_RAW}/tls.py").decode("utf-8")
+        init_flash = fetch_url(f"{PYTHON_VALIDITY_RAW}/init_flash.py").decode("utf-8")
+        return blobs_9a, tls, init_flash
+
     candidates: list[Path] = []
     if explicit is not None:
         candidates.append(explicit)
@@ -79,13 +109,73 @@ def find_validitysensor_dir(explicit: Path | None) -> Path:
 
     for cand in candidates:
         if (cand / "blobs_9a.py").is_file() and (cand / "tls.py").is_file():
-            return cand
+            print(f"==> Reading validitysensor sources from {cand}...")
+            return (
+                (cand / "blobs_9a.py").read_text(encoding="utf-8"),
+                (cand / "tls.py").read_text(encoding="utf-8"),
+                (cand / "init_flash.py").read_text(encoding="utf-8"),
+            )
 
     raise FileNotFoundError(
-        "Could not locate the 'validitysensor' directory containing blobs_9a.py and tls.py.\n"
-        "Pass --source /path/to/python-validity/validitysensor (e.g. a local clone of "
-        "https://github.com/uunicorn/python-validity)."
+        "Could not locate local 'validitysensor' sources.\n"
+        "Re-run with --fetch to download them automatically, or pass --source /path/to/python-validity."
     )
+
+
+def fetch_and_extract_firmware(output_dir: Path) -> None:
+    if not shutil.which("innoextract"):
+        raise RuntimeError(
+            "'innoextract' is required for --fetch-firmware. Install it with: sudo dnf install innoextract"
+        )
+
+    print(f"==> Downloading Lenovo Windows driver ({LENOVO_DRIVER_URL})...")
+    data = fetch_url(LENOVO_DRIVER_URL, referer=LENOVO_DRIVER_URL)
+
+    actual_sha512 = hashlib.sha512(data).hexdigest()
+    if actual_sha512 != LENOVO_DRIVER_SHA512:
+        raise RuntimeError(
+            f"SHA-512 mismatch for Lenovo driver!\n"
+            f"  expected: {LENOVO_DRIVER_SHA512}\n"
+            f"  got:      {actual_sha512}"
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        exe_path = tmp_path / "nz3gf07w.exe"
+        exe_path.write_bytes(data)
+
+        subprocess.run(
+            [
+                "innoextract",
+                "--silent",
+                "--output-dir",
+                str(tmp_path),
+                "--include",
+                FWEXT_NAME,
+                "--collisions",
+                "overwrite",
+                str(exe_path),
+            ],
+            check=True,
+        )
+
+        matches = list(tmp_path.rglob(FWEXT_NAME))
+        if not matches:
+            raise RuntimeError(f"Could not find {FWEXT_NAME} inside Lenovo driver archive")
+
+        fw_bytes = matches[0].read_bytes()
+        actual_sha256 = hashlib.sha256(fw_bytes).hexdigest()
+        if actual_sha256 != FWEXT_SHA256:
+            raise RuntimeError(
+                f"SHA-256 mismatch for {FWEXT_NAME}!\n"
+                f"  expected: {FWEXT_SHA256}\n"
+                f"  got:      {actual_sha256}"
+            )
+
+        dst = output_dir / FWEXT_NAME
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(fw_bytes)
+        print(f"  extracted {dst} ({len(fw_bytes)} B, SHA-256 verified)")
 
 
 def main() -> int:
@@ -94,13 +184,23 @@ def main() -> int:
         "--source",
         type=Path,
         default=None,
-        help="Path to validitysensor/ directory (or python-validity repo root)",
+        help="Path to local validitysensor/ directory (or python-validity repo root)",
+    )
+    parser.add_argument(
+        "--fetch",
+        action="store_true",
+        help="Fetch blobs_9a.py / tls.py / init_flash.py directly from uunicorn/python-validity",
     )
     parser.add_argument(
         "--fwext",
         type=Path,
         default=None,
-        help="Optional path to 6_07f_lenovo_mis_qm.xpfwext to copy into output dir",
+        help=f"Path to a local {FWEXT_NAME} file to copy into output dir",
+    )
+    parser.add_argument(
+        "--fetch-firmware",
+        action="store_true",
+        help=f"Download Lenovo's Windows driver and extract verified {FWEXT_NAME} (requires innoextract)",
     )
     parser.add_argument(
         "--output",
@@ -110,12 +210,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    vs_dir = find_validitysensor_dir(args.source)
-    print(f"==> Extracting blobs from {vs_dir} -> {args.output}")
-
-    blobs_9a_src = (vs_dir / "blobs_9a.py").read_text(encoding="utf-8")
-    tls_src = (vs_dir / "tls.py").read_text(encoding="utf-8")
-    init_flash_src = (vs_dir / "init_flash.py").read_text(encoding="utf-8")
+    blobs_9a_src, tls_src, init_flash_src = load_sources(args.source, args.fetch)
+    print(f"==> Writing HMAC-verified blobs to {args.output}")
 
     # Shared TLS / pairing constants
     write_signed(args.output / "tls_password.bin", extract_unhexlify(tls_src, "password_hardcoded"))
@@ -144,24 +240,26 @@ def main() -> int:
     write_signed(dev_dir / "reset.bin", extract_unhex(blobs_9a_src, "reset_blob"))
     write_signed(dev_dir / "db_write_enable.bin", extract_unhex(blobs_9a_src, "db_write_enable"))
 
-    # Optional Lenovo firmware extension (.xpfwext)
-    fwext_candidates = [
-        args.fwext,
-        Path("/usr/share/python-validity/6_07f_lenovo_mis_qm.xpfwext"),
-        vs_dir.parent / "6_07f_lenovo_mis_qm.xpfwext",
-    ]
-    fwext_src = next((p for p in fwext_candidates if p and p.is_file()), None)
-    if fwext_src:
-        dst = args.output / fwext_src.name
-        shutil.copy2(fwext_src, dst)
-        print(f"  copied {dst} ({dst.stat().st_size} B)")
+    # Lenovo firmware extension (.xpfwext)
+    if args.fetch_firmware:
+        fetch_and_extract_firmware(args.output)
     else:
-        print(
-            "  note: 6_07f_lenovo_mis_qm.xpfwext not found automatically.\n"
-            "        If your sensor is not already initialized, extract it from Lenovo's\n"
-            "        Windows driver (or python-validity's validity-sensors-firmware) and\n"
-            f"        place it in {args.output}/6_07f_lenovo_mis_qm.xpfwext"
-        )
+        fwext_candidates = [
+            args.fwext,
+            Path(f"/usr/share/python-validity/{FWEXT_NAME}"),
+            args.source / FWEXT_NAME if args.source else None,
+            args.source.parent / FWEXT_NAME if args.source else None,
+        ]
+        fwext_src = next((p for p in fwext_candidates if p and p.is_file()), None)
+        if fwext_src:
+            dst = args.output / FWEXT_NAME
+            shutil.copy2(fwext_src, dst)
+            print(f"  copied {dst} ({dst.stat().st_size} B)")
+        elif not (args.output / FWEXT_NAME).is_file():
+            print(
+                f"  note: {FWEXT_NAME} not present yet. Re-run with --fetch-firmware to\n"
+                "        download and extract it automatically from Lenovo."
+            )
 
     print("==> Done!")
     return 0

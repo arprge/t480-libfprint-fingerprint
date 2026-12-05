@@ -16,17 +16,13 @@ cd t480-libfprint-fingerprint
 ./install.sh --install-deps
 ```
 
-`install.sh` grabs Fedora's current `libfprint` SRPM, patches the spec on the fly, builds and installs the RPM alongside stock `fprintd` + `fprintd-pam`, drops in the suspend/resume fixes, enables `with-fingerprint` in `authselect`, and pins `libfprint` with `dnf versionlock`.
+`install.sh` grabs Fedora's current `libfprint` SRPM, patches the spec on the fly, builds and installs the RPM alongside stock `fprintd` + `fprintd-pam`, drops in the suspend/resume fixes, enables `with-fingerprint` in `authselect`, pins `libfprint` with `dnf versionlock`, and automatically fetches/verifies the runtime blobs + Lenovo firmware extension into `/usr/share/libfprint/validity/`.
 
-Next, generate `/usr/share/libfprint/validity/` locally:
+If your reader has never been initialized before (fresh hardware or wiped Windows install), pass `--init-sensor` once so it temporarily enables `LIBFPRINT_VALIDITY_ALLOW_FLASH_WRITES=1` for the initial pairing and immediately re-locks it:
 
 ```bash
-git clone --depth 1 https://github.com/uunicorn/python-validity.git /tmp/python-validity
-sudo python3 ./scripts/extract-validity-data.py --source /tmp/python-validity
-rm -rf /tmp/python-validity
+./install.sh --install-deps --init-sensor
 ```
-
-If your reader has never been initialized before (fresh hardware or wiped Windows install), you'll also need `6_07f_lenovo_mis_qm.xpfwext` from Lenovo's Windows driver placed in `/usr/share/libfprint/validity/`, and `LIBFPRINT_VALIDITY_ALLOW_FLASH_WRITES=1` set for the initial pairing.
 
 Then enroll as usual:
 

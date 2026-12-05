@@ -8,15 +8,19 @@ ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TOPDIR="${RPMBUILD_TOPDIR:-$ROOT_DIR/rpmbuild}"
 SKIP_BUILD=0
 SKIP_VERSIONLOCK=0
+SKIP_DATA=0
 INSTALL_DEPS=0
+INIT_SENSOR=0
 
 usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
 
 Options:
+  --install-deps      Install RPM build dependencies + innoextract before building
   --skip-build        Skip building RPMs (use already-built RPMs in rpmbuild/RPMS/)
-  --install-deps      Install RPM build dependencies before building
+  --skip-data         Skip downloading/extracting /usr/share/libfprint/validity/ blobs
+  --init-sensor       Allow one-time flash write/pairing for a fresh, uninitialized sensor
   --no-versionlock    Do not pin libfprint with dnf versionlock
   -h, --help          Show this help message
 EOF
@@ -26,6 +30,8 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-build) SKIP_BUILD=1; shift ;;
         --install-deps) INSTALL_DEPS=1; shift ;;
+        --skip-data) SKIP_DATA=1; shift ;;
+        --init-sensor) INIT_SENSOR=1; shift ;;
         --no-versionlock) SKIP_VERSIONLOCK=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
@@ -84,16 +90,41 @@ if [[ "$SKIP_VERSIONLOCK" -eq 0 ]]; then
         echo "Warning: versionlock failed. Ensure dnf5-plugins (or python3-dnf-plugin-versionlock) is installed." >&2
 fi
 
-if [[ ! -f /usr/share/libfprint/validity/06cb_009a/init.bin ]]; then
-    cat <<EOF
-
-==> NEXT STEP: Extract local validity runtime data blobs
-    Proprietary blobs are not shipped in this repo. Generate them locally with:
-      sudo python3 "$ROOT_DIR/scripts/extract-validity-data.py" --source /path/to/python-validity
-
-    Then enroll your finger:
-      fprintd-enroll
-EOF
-else
-    echo "==> Installation complete! Test with: fprintd-list \"\$USER\" && fprintd-enroll"
+if [[ "$SKIP_DATA" -eq 0 ]]; then
+    if [[ ! -f /usr/share/libfprint/validity/06cb_009a/init.bin || ! -f /usr/share/libfprint/validity/6_07f_lenovo_mis_qm.xpfwext ]]; then
+        if ! command -v innoextract >/dev/null 2>&1; then
+            echo "==> Installing innoextract to unpack Lenovo firmware extension..."
+            $SUDO "$DNF" install -y innoextract
+        fi
+        echo "==> Fetching validity blobs and Lenovo firmware extension..."
+        $SUDO python3 "$ROOT_DIR/scripts/extract-validity-data.py" --fetch --fetch-firmware
+    else
+        echo "==> /usr/share/libfprint/validity/ already populated (skipping extraction)."
+    fi
 fi
+
+if [[ "$INIT_SENSOR" -eq 1 ]]; then
+    echo ""
+    echo "==> Initializing / pairing fresh sensor (temporary LIBFPRINT_VALIDITY_ALLOW_FLASH_WRITES=1)..."
+    RUNTIME_DROPIN="/run/systemd/system/fprintd.service.d/99-allow-flash-writes.conf"
+    cleanup_flash_gate() {
+        $SUDO rm -f "$RUNTIME_DROPIN"
+        $SUDO rmdir --ignore-fail-on-non-empty /run/systemd/system/fprintd.service.d 2>/dev/null || true
+        $SUDO systemctl daemon-reload
+        $SUDO systemctl stop fprintd.service 2>/dev/null || true
+    }
+    trap cleanup_flash_gate EXIT
+
+    $SUDO mkdir -p /run/systemd/system/fprintd.service.d
+    printf '[Service]\nEnvironment=LIBFPRINT_VALIDITY_ALLOW_FLASH_WRITES=1\n' | \
+        $SUDO tee "$RUNTIME_DROPIN" >/dev/null
+    $SUDO systemctl daemon-reload
+    $SUDO systemctl restart fprintd.service
+
+    TARGET_USER="${SUDO_USER:-$USER}"
+    fprintd-list "$TARGET_USER" || true
+    echo "==> Sensor initialized! Flash-write gate has been re-locked."
+    exit 0
+fi
+
+echo "==> Installation complete! Test with: fprintd-list \"\$USER\" && fprintd-enroll"

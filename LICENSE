@@ -1,0 +1,8 @@
+GNU LESSER GENERAL PUBLIC LICENSE
+Version 2.1, February 1999
+
+This project's patches and packaging scripts for libfprint are licensed under
+the GNU Lesser General Public License, version 2.1 or (at your option) any
+later version (SPDX: LGPL-2.1-or-later), matching upstream libfprint.
+
+Full license text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt

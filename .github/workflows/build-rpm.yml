@@ -1,0 +1,50 @@
+name: Build Fedora RPMs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly check against upstream Fedora libfprint SRPM updates
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  build-rpm:
+    name: Fedora ${{ matrix.fedora }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
+    container:
+      image: registry.fedoraproject.org/fedora:${{ matrix.fedora }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fedora: "latest"
+            experimental: false
+          - fedora: "rawhide"
+            experimental: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build tooling
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            dnf5-plugins rpm-build rpmdevtools python3 git findutils
+
+      - name: Build patched libfprint RPM & SRPM
+        run: |
+          ./scripts/build-rpm.sh --install-deps --srpm-only
+          rpmbuild -bb --define "_topdir $PWD/rpmbuild" "$PWD/rpmbuild/SPECS/libfprint.spec"
+
+      - name: Upload RPM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: libfprint-validity-fedora-${{ matrix.fedora }}
+          path: |
+            rpmbuild/RPMS/**/*.rpm
+            rpmbuild/SRPMS/*mr626*.src.rpm
+          retention-days: 14

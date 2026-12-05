@@ -1,0 +1,71 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+# Refresh or verify upstream patches against Fedora's current libfprint source.
+# Upstream sources:
+#   1. libfprint MR !626: https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626
+#   2. handyman0/t480-fingerprint: https://github.com/handyman0/t480-fingerprint
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+MR626_URL="https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626.diff"
+T480_URL="https://raw.githubusercontent.com/handyman0/t480-fingerprint/main/patches/libfprint-mr626-validity-t480.patch"
+
+ACTION="check"
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") [--check | --fetch]
+
+  --check   Download current Fedora libfprint SRPM and dry-run apply both patches (default)
+  --fetch   Download latest upstream MR !626 and T480 patches into patches/
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --check) ACTION="check"; shift ;;
+        --fetch) ACTION="fetch"; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
+    esac
+done
+
+if [[ "$ACTION" == "fetch" ]]; then
+    echo "==> Fetching upstream libfprint MR !626 diff..."
+    curl -fsSL "$MR626_URL" -o "$ROOT_DIR/patches/0001-libfprint-mr626-validity.patch"
+    echo "==> Fetching handyman0/t480-fingerprint patch..."
+    curl -fsSL "$T480_URL" -o "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch"
+    echo "==> Updated patches/. Run '$(basename "$0") --check' to verify clean apply."
+    exit 0
+fi
+
+DNF="$(command -v dnf5 || command -v dnf)"
+TMPDIR="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR"' EXIT
+
+mkdir -p "$TMPDIR/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+echo "==> Downloading current Fedora libfprint SRPM..."
+"$DNF" download --source --destdir "$TMPDIR/rpmbuild/SRPMS" libfprint >/dev/null
+SRPM="$(ls -1t "$TMPDIR/rpmbuild/SRPMS"/libfprint-*.src.rpm | head -n 1)"
+rpm -ivh --define "_topdir $TMPDIR/rpmbuild" "$SRPM" >/dev/null
+
+TARBALL="$(ls -1 "$TMPDIR/rpmbuild/SOURCES"/libfprint-*.tar.* | head -n 1)"
+echo "==> Extracting $(basename "$TARBALL")..."
+mkdir -p "$TMPDIR/src"
+tar -xf "$TARBALL" -C "$TMPDIR/src" --strip-components=1
+
+cd "$TMPDIR/src"
+git init -q
+git add -A
+git commit -q -m "base"
+
+echo "==> Checking 0001-libfprint-mr626-validity.patch..."
+git apply --check "$ROOT_DIR/patches/0001-libfprint-mr626-validity.patch"
+git apply "$ROOT_DIR/patches/0001-libfprint-mr626-validity.patch"
+echo "    OK"
+
+echo "==> Checking 0002-libfprint-mr626-validity-t480.patch..."
+git apply --check "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch"
+echo "    OK"
+
+echo "==> Both patches apply cleanly to $(basename "$SRPM")!"

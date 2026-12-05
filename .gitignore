@@ -1,0 +1,12 @@
+# Proprietary firmware/blobs & local build artifacts (never commit)
+*.xpfwext
+*.bin
+*.rpm
+*.tar.gz
+*.tar.xz
+rpmbuild/
+validity-data/
+backup-validity/
+tools/clean-chip-prints
+__pycache__/
+*.pyc

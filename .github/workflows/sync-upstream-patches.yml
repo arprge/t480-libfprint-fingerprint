@@ -1,0 +1,60 @@
+name: Sync Upstream Patches
+
+on:
+  schedule:
+    # Weekly check for upstream MR !626 / handyman0/t480-fingerprint updates
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-patches:
+    name: Check upstream MR !626 & T480 patches
+    runs-on: ubuntu-latest
+    container:
+      image: registry.fedoraproject.org/fedora:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install tooling
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            curl git dnf5-plugins rpm-build tar xz
+
+      - name: Fetch latest upstream patches
+        run: ./scripts/update-patches.sh --fetch
+
+      - name: Check for patch changes
+        id: diff
+        run: |
+          if git diff --quiet patches/; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No upstream patch changes."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --stat patches/
+          fi
+
+      - name: Verify patches apply cleanly to current Fedora libfprint SRPM
+        if: steps.diff.outputs.changed == 'true'
+        run: ./scripts/update-patches.sh --check
+
+      - name: Open or update pull request
+        if: steps.diff.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: auto/sync-upstream-patches
+          delete-branch: true
+          commit-message: "Sync upstream libfprint MR !626 and T480 patches"
+          title: "Sync upstream MR !626 / T480 patches"
+          body: |
+            Automated weekly sync of upstream patches:
+            - [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626)
+            - [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint)
+
+            `./scripts/update-patches.sh --check` verified both patches apply cleanly to Fedora's current `libfprint` SRPM.

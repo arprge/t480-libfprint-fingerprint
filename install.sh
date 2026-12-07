@@ -51,7 +51,7 @@ cat <<EOF
 Planned actions:
   1. $( [[ "$SKIP_BUILD" -eq 0 ]] && echo "Build patched libfprint RPM from Fedora's current SRPM" || echo "Use existing RPM in $TOPDIR/RPMS/" )
   2. Install patched libfprint + stock fprintd + fprintd-pam via dnf
-  3. $( [[ "$SKIP_WAKE_FIXES" -eq 0 ]] && printf "Install S3 wake hooks:\n       - /etc/udev/rules.d/61-validity-no-persist.rules\n       - /usr/lib/systemd/system-sleep/fprintd-reset\n       - /etc/systemd/system/fprintd.service.d/10-wait-usb.conf" || echo "Skip S3 wake hooks" )
+  3. $( [[ "$SKIP_WAKE_FIXES" -eq 0 ]] && printf "Install S3 wake fixes (udev + systemd, zero polling):\n       - /etc/udev/rules.d/61-validity-wake.rules\n       - /etc/systemd/system/fprintd.service.d/10-validity-wake.conf\n       - /etc/systemd/system/sys-subsystem-usb-devices-validity_fp.device.d/10-timeout.conf" || echo "Skip S3 wake fixes" )
   4. Enable PAM fingerprint support via 'authselect enable-feature with-fingerprint'
   5. $( [[ "$SKIP_VERSIONLOCK" -eq 0 ]] && echo "Pin libfprint with dnf versionlock" || echo "Skip dnf versionlock" )
   6. $( [[ "$SKIP_DATA" -eq 0 ]] && echo "Verify/populate /usr/share/libfprint/validity/ (SHA-256/SHA-512 checked)" || echo "Skip validity data extraction" )
@@ -102,15 +102,22 @@ $SUDO "$DNF" install -y --allow-downgrade "$MAIN_RPM" fprintd fprintd-pam
 
 if [[ "$SKIP_WAKE_FIXES" -eq 0 ]]; then
     echo "==> Installing suspend/resume fixes..."
-    $SUDO install -Dm0644 "$ROOT_DIR/system/61-validity-no-persist.rules" \
-        /etc/udev/rules.d/61-validity-no-persist.rules
-    $SUDO install -Dm0755 "$ROOT_DIR/system/fprintd-reset" \
-        /usr/lib/systemd/system-sleep/fprintd-reset
-    $SUDO install -Dm0644 "$ROOT_DIR/system/10-wait-usb.conf" \
+    # Remove legacy polling/sleep-hook files from older installs if present
+    $SUDO rm -f \
+        /etc/udev/rules.d/61-validity-no-persist.rules \
+        /usr/lib/systemd/system-sleep/fprintd-reset \
         /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
 
+    $SUDO install -Dm0644 "$ROOT_DIR/system/61-validity-wake.rules" \
+        /etc/udev/rules.d/61-validity-wake.rules
+    $SUDO install -Dm0644 "$ROOT_DIR/system/10-validity-wake.conf" \
+        /etc/systemd/system/fprintd.service.d/10-validity-wake.conf
+    $SUDO install -Dm0644 "$ROOT_DIR/system/10-validity-device-timeout.conf" \
+        /etc/systemd/system/sys-subsystem-usb-devices-validity_fp.device.d/10-timeout.conf
+
+    $SUDO systemd-hwdb update 2>/dev/null || true
     $SUDO udevadm control --reload
-    $SUDO udevadm trigger --subsystem-match=usb --attr-match=idVendor=06cb --attr-match=idProduct=009a || true
+    $SUDO udevadm trigger --action=add --subsystem-match=usb --attr-match=idVendor=06cb --attr-match=idProduct=009a || true
     $SUDO systemctl daemon-reload
 else
     echo "==> Skipping S3 suspend/resume fixes (--no-wake-fixes)."

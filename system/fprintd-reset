@@ -1,9 +1,0 @@
-#!/bin/bash
-# Clear any stale fprintd process on wake (~15 ms, no sleep) so D-Bus
-# activates a fresh fprintd after usb 1-9 finishes re-enumerating.
-case "$1" in
-    post)
-        systemctl stop fprintd.service 2>/dev/null || true
-        ;;
-esac
-exit 0

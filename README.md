@@ -41,11 +41,11 @@ sudo ./tools/clear-db.sh "$USER"
 
 ## What's in the wake fixes
 
-Out of the box, S3 resume tends to break `06cb:009a` because xHCI does a warm reset that leaves the firmware half-wedged, or `fprintd` hands the lock screen a stale USB handle before the device finishes re-enumerating. Three small files fix that (pass `--no-wake-fixes` to `install.sh` if you want to skip them):
+Out of the box, S3 resume tends to break `06cb:009a` because xHCI does a warm reset that leaves the firmware half-wedged, or `fprintd` hands the lock screen a stale USB handle before the device finishes re-enumerating. Upstream MR !626 already ships `ID_PERSIST=0` in `60-autosuspend-libfprint-2.hwdb`; three declarative udev/systemd files finish the job with zero shell scripts or polling loops (pass `--no-wake-fixes` to `install.sh` if you want to skip them):
 
-- `system/61-validity-no-persist.rules` sets `power/persist=0` so the kernel does a clean USB re-enumeration on wake (while keeping `power/control=auto` autosuspend).
-- `system/fprintd-reset` stops any lingering `fprintd` on resume so D-Bus spawns a fresh one.
-- `system/10-wait-usb.conf` adds a tiny bash `ExecStartPre` wait loop (20ms steps, up to 0.8s) so `fprintd` doesn't race the USB bus on wake and throw a lock-screen error popup. Adds 0ms on normal `sudo`/lock.
+- `system/61-validity-wake.rules` exposes `06cb:009a` as a stable systemd `.device` unit (`sys-subsystem-usb-devices-validity_fp.device`) and enforces `power/persist=0` on `add|change` (while keeping `power/control=auto` autosuspend).
+- `system/10-validity-wake.conf` adds `Conflicts=sleep.target` + `Before=sleep.target` so systemd stops any running `fprintd` cleanly *before* suspend (0ms on wake, no `system-sleep` script), and `Wants=`/`After=` on the `.device` unit so `fprintd` wakes the exact millisecond USB re-enumeration finishes (0ms on normal `sudo`/lock).
+- `system/10-validity-device-timeout.conf` caps the `.device` wait at `JobTimeoutSec=1s` (instead of systemd's 90s default) so `fprintd` still starts promptly if the reader is disabled in BIOS.
 
 ## Updating / Rebasing
 

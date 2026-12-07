@@ -20,12 +20,17 @@ $SUDO "$DNF" versionlock delete libfprint 2>/dev/null || true
 echo "==> Restoring stock Fedora libfprint..."
 $SUDO "$DNF" distro-sync -y libfprint
 
-echo "==> Removing udev rule, sleep hook, and systemd drop-in..."
+echo "==> Removing udev rules and systemd drop-ins..."
 $SUDO rm -f \
+    /etc/udev/rules.d/61-validity-wake.rules \
+    /etc/systemd/system/fprintd.service.d/10-validity-wake.conf \
+    /etc/systemd/system/sys-subsystem-usb-devices-validity_fp.device.d/10-timeout.conf \
     /etc/udev/rules.d/61-validity-no-persist.rules \
     /usr/lib/systemd/system-sleep/fprintd-reset \
     /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
-$SUDO rmdir --ignore-fail-on-non-empty /etc/systemd/system/fprintd.service.d 2>/dev/null || true
+$SUDO rmdir --ignore-fail-on-non-empty \
+    /etc/systemd/system/fprintd.service.d \
+    /etc/systemd/system/sys-subsystem-usb-devices-validity_fp.device.d 2>/dev/null || true
 
 if [[ "$REMOVE_DATA" -eq 1 ]]; then
     echo "==> Removing /usr/share/libfprint/validity/..."

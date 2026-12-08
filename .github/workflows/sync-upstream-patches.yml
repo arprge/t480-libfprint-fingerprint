@@ -18,13 +18,13 @@ jobs:
       image: registry.fedoraproject.org/fedora:latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Install tooling
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             curl git dnf5-plugins rpm-build tar xz
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Fetch latest upstream patches
         run: ./scripts/update-patches.sh --fetch

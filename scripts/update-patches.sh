@@ -57,7 +57,7 @@ tar -xf "$TARBALL" -C "$TMPDIR/src" --strip-components=1
 cd "$TMPDIR/src"
 git init -q
 git add -A
-git commit -q -m "base"
+git -c user.name="patch-check" -c user.email="patch-check@localhost" commit -q -m "base"
 
 echo "==> Checking 0001-libfprint-mr626-validity.patch..."
 git apply --check "$ROOT_DIR/patches/0001-libfprint-mr626-validity.patch"

@@ -1,8 +1,0 @@
-# Expose Synaptics 06cb:009a as a stable systemd .device unit so fprintd can
-# wait for USB re-enumeration after S3 resume via udev events (zero polling).
-# Also ensure power/persist=0 on add|change (MR !626 already sets ID_PERSIST=0
-# in 60-autosuspend-libfprint-2.hwdb for ACTION=="add").
-ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", \
-    ATTR{idVendor}=="06cb", ATTR{idProduct}=="009a", \
-    ATTR{power/persist}="0", \
-    TAG+="systemd", ENV{SYSTEMD_ALIAS}="/sys/subsystem/usb/devices/validity_fp"

@@ -8,6 +8,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOPDIR="${RPMBUILD_TOPDIR:-$ROOT_DIR/rpmbuild}"
 MODE="binary"
 INSTALL_DEPS=0
+INCLUDE_WAKE_FIXES=1
 RELEASE_TAG="${RELEASE_TAG:-mr626.t480}"
 
 usage() {
@@ -17,6 +18,7 @@ Usage: $(basename "$0") [OPTIONS]
 Options:
   --srpm-only      Build only the patched .src.rpm (for Fedora COPR / mock)
   --install-deps   Install RPM build dependencies via dnf builddep (requires sudo)
+  --no-wake-fixes  Do not bundle S3 wake-fix udev/systemd files in the RPM
   --tag TAG        Release suffix tag (default: mr626.t480)
   -h, --help       Show this help message
 EOF
@@ -26,6 +28,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --srpm-only) MODE="srpm"; shift ;;
         --install-deps) INSTALL_DEPS=1; shift ;;
+        --no-wake-fixes) INCLUDE_WAKE_FIXES=0; shift ;;
         --tag) RELEASE_TAG="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
@@ -66,11 +69,24 @@ echo "==> Copying validity patches into SOURCES..."
 cp -f \
     "$ROOT_DIR/patches/0001-libfprint-mr626-validity.patch" \
     "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch" \
+    "$ROOT_DIR/patches/0003-validity-fast-probe.patch" \
     "$TOPDIR/SOURCES/"
+
+PATCH_SPEC_ARGS=(--tag "$RELEASE_TAG")
+if [[ "$INCLUDE_WAKE_FIXES" -eq 1 ]]; then
+    echo "==> Copying S3 wake-fix files into SOURCES..."
+    cp -f \
+        "$ROOT_DIR/system/61-validity-no-persist.rules" \
+        "$ROOT_DIR/system/fprintd-reset" \
+        "$ROOT_DIR/system/10-wait-usb.conf" \
+        "$TOPDIR/SOURCES/"
+else
+    PATCH_SPEC_ARGS+=(--no-wake-fixes)
+fi
 
 SPEC="$TOPDIR/SPECS/libfprint.spec"
 echo "==> Patching libfprint.spec..."
-python3 "$ROOT_DIR/scripts/patch-spec.py" --tag "$RELEASE_TAG" "$SPEC"
+python3 "$ROOT_DIR/scripts/patch-spec.py" "${PATCH_SPEC_ARGS[@]}" "$SPEC"
 
 if [[ "$INSTALL_DEPS" -eq 1 ]]; then
     echo "==> Installing build dependencies..."

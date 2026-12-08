@@ -1,0 +1,157 @@
+diff --git a/libfprint/drivers/validity/validity.c b/libfprint/drivers/validity/validity.c
+index 30e7b1e..4d1f0b4 100644
+--- a/libfprint/drivers/validity/validity.c
++++ b/libfprint/drivers/validity/validity.c
+@@ -104,38 +104,20 @@ static void validity_release_state (FpiDeviceValidity *self);
+  *   5) Report probe complete
+  */
+ 
+-static void
+-dev_probe (FpDevice *device)
++#define VALIDITY_FAST_PROBE_TIMEOUT_MS 500
++
++static gboolean
++probe_read_version (FpDevice             *device,
++                    GUsbDevice           *usb_dev,
++                    guint                 timeout_ms,
++                    ValidityVersionInfo  *out_version,
++                    GError              **error)
+ {
+-  FpiDeviceValidity *self = FPI_DEVICE_VALIDITY (device);
+-  GUsbDevice *usb_dev;
+-
+   g_autoptr(FpiUsbTransfer) transfer = NULL;
+-  GError *error = NULL;
+   guint16 status;
+-  g_autofree gchar *serial = NULL;
+-
+-  G_DEBUG_HERE ();
+-
+-  self->dev_type = fpi_device_get_driver_data (device);
+-
+-  usb_dev = fpi_device_get_usb_device (device);
+-
+-  if (!g_usb_device_open (usb_dev, &error))
+-    {
+-      fpi_device_probe_complete (device, NULL, NULL,
+-                                 validity_map_removed_error (error));
+-      return;
+-    }
+ 
+-  if (!g_usb_device_reset (usb_dev, &error))
+-    {
+-      fp_dbg ("USB reset failed: %s", error->message);
+-      goto err_close;
+-    }
+-
+-  if (!g_usb_device_claim_interface (usb_dev, 0, 0, &error))
+-    goto err_close;
++  if (!g_usb_device_claim_interface (usb_dev, 0, 0, error))
++    return FALSE;
+ 
+   /* Send GET_VERSION (cmd 0x01) */
+   transfer = fpi_usb_transfer_new (device);
+@@ -144,40 +126,89 @@ dev_probe (FpDevice *device)
+   transfer->short_is_error = TRUE;
+   validity_pack (transfer->buffer, VALIDITY_USB_SEND_HEADER_LEN,
+                  "b", VCSFW_CMD_GET_VERSION);
+-  if (!fpi_usb_transfer_submit_sync (transfer, VALIDITY_USB_TIMEOUT, &error))
+-    goto err_close;
++  if (!fpi_usb_transfer_submit_sync (transfer, timeout_ms, error))
++    return FALSE;
+ 
+   /* Read response */
+   g_clear_pointer (&transfer, fpi_usb_transfer_unref);
+   transfer = fpi_usb_transfer_new (device);
+   fpi_usb_transfer_fill_bulk (transfer, VALIDITY_EP_CMD_IN,
+                               VALIDITY_MAX_TRANSFER_LEN);
+-  if (!fpi_usb_transfer_submit_sync (transfer, VALIDITY_USB_TIMEOUT, &error))
+-    goto err_close;
++  if (!fpi_usb_transfer_submit_sync (transfer, timeout_ms, error))
++    return FALSE;
+ 
+   /* Parse status */
+   if (!validity_unpack (transfer->buffer, transfer->actual_length, "h", &status))
+     {
+-      g_warning ("GET_VERSION response too short");
+-      error = fpi_device_error_new (FP_DEVICE_ERROR_PROTO);
+-      goto err_close;
++      g_set_error_literal (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_PROTO,
++                           "GET_VERSION response too short");
++      return FALSE;
+     }
+ 
+   if (status != VCSFW_STATUS_OK)
+     {
+-      g_warning ("GET_VERSION returned error status: 0x%04x", status);
+-      error = fpi_device_error_new (FP_DEVICE_ERROR_PROTO);
+-      goto err_close;
++      g_set_error (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_PROTO,
++                   "GET_VERSION returned error status: 0x%04x", status);
++      return FALSE;
+     }
+ 
+   /* Parse version info (data after the 2-byte status) */
+   if (!vcsfw_parse_version (transfer->buffer + 2,
+                             transfer->actual_length - 2,
+-                            &self->version_info))
++                            out_version))
+     {
+-      g_warning ("Failed to parse GET_VERSION response");
+-      error = fpi_device_error_new (FP_DEVICE_ERROR_PROTO);
+-      goto err_close;
++      g_set_error_literal (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_PROTO,
++                           "Failed to parse GET_VERSION response");
++      return FALSE;
++    }
++
++  return TRUE;
++}
++
++static void
++dev_probe (FpDevice *device)
++{
++  FpiDeviceValidity *self = FPI_DEVICE_VALIDITY (device);
++  GUsbDevice *usb_dev;
++  GError *error = NULL;
++  g_autofree gchar *serial = NULL;
++
++  G_DEBUG_HERE ();
++
++  self->dev_type = fpi_device_get_driver_data (device);
++
++  usb_dev = fpi_device_get_usb_device (device);
++
++  if (!g_usb_device_open (usb_dev, &error))
++    {
++      fpi_device_probe_complete (device, NULL, NULL,
++                                 validity_map_removed_error (error));
++      return;
++    }
++
++  /* Try GET_VERSION directly first (short timeout) to avoid an unnecessary
++   * USB port reset on every cold fprintd start and S3 wake. Fall back to
++   * g_usb_device_reset() once on any transfer or protocol error. */
++  if (!probe_read_version (device, usb_dev, VALIDITY_FAST_PROBE_TIMEOUT_MS,
++                           &self->version_info, &error))
++    {
++      fp_dbg ("Fast probe failed (%s); falling back to USB reset",
++              error->message);
++      g_clear_error (&error);
++      g_usb_device_release_interface (usb_dev, 0, 0, NULL);
++
++      if (!g_usb_device_reset (usb_dev, &error))
++        {
++          fp_dbg ("USB reset failed: %s", error->message);
++          goto err_close;
++        }
++
++      if (!probe_read_version (device, usb_dev, VALIDITY_USB_TIMEOUT,
++                               &self->version_info, &error))
++        {
++          g_warning ("%s", error->message);
++          goto err_close;
++        }
+     }
+ 
+   fp_dbg ("Validity sensor firmware:");

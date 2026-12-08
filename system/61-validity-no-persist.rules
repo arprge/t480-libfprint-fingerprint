@@ -1,0 +1,6 @@
+# Force full USB re-enumeration of Synaptics 06cb:009a on resume from suspend
+# instead of xHCI warm reset (which leaves sensor firmware in a half-reset
+# state that crashes on the first match_finger cmd 0x5e).
+ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", \
+  ATTR{idVendor}=="06cb", ATTR{idProduct}=="009a", \
+  TEST=="power/persist", ATTR{power/persist}="0"

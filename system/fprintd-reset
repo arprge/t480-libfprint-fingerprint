@@ -1,0 +1,6 @@
+#!/usr/bin/sh
+# Clear any stale fprintd process on wake (~15 ms, while user.slice is still
+# frozen) so D-Bus activates a fresh fprintd after usb 1-9 re-enumerates.
+[ "$1" = post ] || exit 0
+systemctl stop fprintd.service 2>/dev/null
+exit 0

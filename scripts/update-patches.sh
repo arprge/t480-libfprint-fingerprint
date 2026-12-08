@@ -66,6 +66,11 @@ echo "    OK"
 
 echo "==> Checking 0002-libfprint-mr626-validity-t480.patch..."
 git apply --check "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch"
+git apply "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch"
 echo "    OK"
 
-echo "==> Both patches apply cleanly to $(basename "$SRPM")!"
+echo "==> Checking 0003-validity-fast-probe.patch..."
+git apply --check "$ROOT_DIR/patches/0003-validity-fast-probe.patch"
+echo "    OK"
+
+echo "==> All patches apply cleanly to $(basename "$SRPM")!"

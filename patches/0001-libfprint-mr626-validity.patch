@@ -1,51 +1,13 @@
 diff --git a/data/autosuspend.hwdb b/data/autosuspend.hwdb
-index dcf2d11..bdffc0f 100644
+index 104ce5e..9717421 100644
 --- a/data/autosuspend.hwdb
 +++ b/data/autosuspend.hwdb
-@@ -176,6 +176,7 @@ usb:v04F3p0CA7*
- usb:v04F3p0CA8*
- usb:v04F3p0CB0*
- usb:v04F3p0CB2*
-+usb:v04F3p0CB6*
-  ID_AUTOSUSPEND=1
-  ID_PERSIST=0
- 
-@@ -218,6 +219,7 @@ usb:v10A5p9B24*
- # Supported by libfprint driver goodixmoc
- usb:v27C6p5840*
- usb:v27C6p6014*
-+usb:v27C6p6082*
- usb:v27C6p6090*
- usb:v27C6p6092*
- usb:v27C6p6094*
-@@ -253,6 +255,10 @@ usb:v27C6p6890*
- usb:v27C6p689A*
- usb:v27C6p66A9*
- usb:v27C6p6984*
-+usb:v27C6p65BA*
-+usb:v27C6p6515*
-+usb:v27C6p66AC*
-+usb:v27C6p660A*
-  ID_AUTOSUSPEND=1
-  ID_PERSIST=0
- 
-@@ -298,6 +304,7 @@ usb:v06CBp0107*
- usb:v06CBp0108*
- usb:v06CBp0109*
- usb:v06CBp010A*
-+usb:v06CBp010B*
- usb:v06CBp010D*
- usb:v06CBp010E*
- usb:v06CBp0123*
-@@ -346,6 +353,18 @@ usb:v05BAp000A*
+@@ -353,6 +353,15 @@ usb:v05BAp000A*
   ID_AUTOSUSPEND=1
   ID_PERSIST=0
  
 +# Supported by libfprint driver validity
-+usb:v138Ap0090*
-+usb:v138Ap0097*
 +usb:v06CBp009A*
-+usb:v138Ap009D*
 +usb:v138Ap00AB*
 +usb:v06CBp00CB*
 +usb:v06CBp00B7*
@@ -56,7 +18,7 @@ index dcf2d11..bdffc0f 100644
  # Supported by libfprint driver vcom5s
  usb:v061Ap0110*
   ID_AUTOSUSPEND=1
-@@ -431,18 +450,15 @@ usb:v06CBp0051*
+@@ -438,18 +447,15 @@ usb:v06CBp0051*
  usb:v06CBp0081*
  usb:v06CBp0088*
  usb:v06CBp008A*
@@ -75,141 +37,20 @@ index dcf2d11..bdffc0f 100644
  usb:v06CBp00D8*
  usb:v06CBp00DA*
  usb:v06CBp00DC*
-@@ -487,13 +503,9 @@ usb:v138Ap003A*
- usb:v138Ap003C*
- usb:v138Ap003D*
- usb:v138Ap003F*
--usb:v138Ap0090*
- usb:v138Ap0092*
- usb:v138Ap0094*
--usb:v138Ap0097*
--usb:v138Ap009D*
+@@ -500,7 +506,6 @@ usb:v138Ap0094*
+ usb:v138Ap0097*
+ usb:v138Ap009D*
  usb:v138Ap00A6*
 -usb:v138Ap00AB*
  usb:v147Ep1002*
  usb:v1491p0088*
  usb:v16D1p1027*
-diff --git a/libfprint/drivers/elanmoc/elanmoc.c b/libfprint/drivers/elanmoc/elanmoc.c
-index 4058aa0..23bd901 100644
---- a/libfprint/drivers/elanmoc/elanmoc.c
-+++ b/libfprint/drivers/elanmoc/elanmoc.c
-@@ -41,6 +41,7 @@ static const FpIdEntry id_table[] = {
-   { .vid = 0x04f3,  .pid = 0x0ca8,  },
-   { .vid = 0x04f3,  .pid = 0x0cb0,  },
-   { .vid = 0x04f3,  .pid = 0x0cb2,  },
-+  { .vid = 0x04f3,  .pid = 0x0cb6,  },
-   { .vid = 0,  .pid = 0,  .driver_data = 0 },   /* terminating entry */
- };
- 
-diff --git a/libfprint/drivers/goodixmoc/goodix.c b/libfprint/drivers/goodixmoc/goodix.c
-index 1d8ea0b..1b48480 100644
---- a/libfprint/drivers/goodixmoc/goodix.c
-+++ b/libfprint/drivers/goodixmoc/goodix.c
-@@ -1423,9 +1423,14 @@ gx_fp_probe (FpDevice *device)
-     case 0x659A:
-     case 0x6890:
-     case 0x6984:
-+    case 0x65BA:
-       self->max_enroll_stage = 12;
-       break;
- 
-+    case 0x6515:
-+      self->max_enroll_stage = 17;
-+      break;
-+
-     default:
-       self->max_enroll_stage = DEFAULT_ENROLL_SAMPLES;
-       break;
-@@ -1653,6 +1658,7 @@ fpi_device_goodixmoc_init (FpiDeviceGoodixMoc *self)
- static const FpIdEntry id_table[] = {
-   { .vid = 0x27c6,  .pid = 0x5840,  },
-   { .vid = 0x27c6,  .pid = 0x6014,  },
-+  { .vid = 0x27c6,  .pid = 0x6082,  },
-   { .vid = 0x27c6,  .pid = 0x6090,  },
-   { .vid = 0x27c6,  .pid = 0x6092,  },
-   { .vid = 0x27c6,  .pid = 0x6094,  },
-@@ -1688,6 +1694,10 @@ static const FpIdEntry id_table[] = {
-   { .vid = 0x27c6,  .pid = 0x689A,  },
-   { .vid = 0x27c6,  .pid = 0x66A9,  },
-   { .vid = 0x27c6,  .pid = 0x6984,  },
-+  { .vid = 0x27c6,  .pid = 0x65BA,  },
-+  { .vid = 0x27c6,  .pid = 0x6515,  },
-+  { .vid = 0x27c6,  .pid = 0x66AC,  },
-+  { .vid = 0x27c6,  .pid = 0x660A,  },
-   { .vid = 0,  .pid = 0,  .driver_data = 0 },   /* terminating entry */
- };
- 
-diff --git a/libfprint/drivers/realtek/realtek.c b/libfprint/drivers/realtek/realtek.c
-index d207c28..a41b0ba 100644
---- a/libfprint/drivers/realtek/realtek.c
-+++ b/libfprint/drivers/realtek/realtek.c
-@@ -516,7 +516,7 @@ fp_check_duplicate_cb (FpiDeviceRealtek *self,
-   if (in_status == FP_RTK_SUCCESS)
-     {
-       fpi_ssm_mark_failed (self->task_ssm,
--                           fpi_device_error_new_msg (FP_DEVICE_ERROR_PROTO,
-+                           fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_DUPLICATE,
-                                                      "Current fingerprint is duplicate!"));
-     }
-   else if (in_status == FP_RTK_MATCH_FAIL)
-@@ -909,9 +909,6 @@ fp_verify_ssm_done (FpiSsm *ssm, FpDevice *dev, GError *error)
- 
-   fp_info ("Verify complete!");
- 
--  if (fpi_ssm_get_error (ssm))
--    error = fpi_ssm_get_error (ssm);
--
-   if (error && error->domain == FP_DEVICE_RETRY)
-     {
-       if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
-@@ -936,9 +933,6 @@ fp_enroll_ssm_done (FpiSsm *ssm, FpDevice *dev, GError *error)
- 
-   fp_info ("Enrollment complete!");
- 
--  if (fpi_ssm_get_error (ssm))
--    error = fpi_ssm_get_error (ssm);
--
-   if (error)
-     {
-       fpi_device_enroll_complete (dev, NULL, error);
-@@ -958,9 +952,6 @@ fp_init_ssm_done (FpiSsm *ssm, FpDevice *dev, GError *error)
- 
-   fp_info ("Init complete!");
- 
--  if (fpi_ssm_get_error (ssm))
--    error = fpi_ssm_get_error (ssm);
--
-   fpi_device_open_complete (dev, error);
-   self->task_ssm = NULL;
- }
-@@ -972,9 +963,6 @@ fp_delete_ssm_done (FpiSsm *ssm, FpDevice *dev, GError *error)
- 
-   fp_info ("Delete print complete!");
- 
--  if (fpi_ssm_get_error (ssm))
--    error = fpi_ssm_get_error (ssm);
--
-   fpi_device_delete_complete (dev, error);
-   self->task_ssm = NULL;
- }
-diff --git a/libfprint/drivers/synaptics/synaptics.c b/libfprint/drivers/synaptics/synaptics.c
-index 7f61284..c44fd82 100644
---- a/libfprint/drivers/synaptics/synaptics.c
-+++ b/libfprint/drivers/synaptics/synaptics.c
-@@ -48,6 +48,7 @@ static const FpIdEntry id_table[] = {
-   { .vid = SYNAPTICS_VENDOR_ID,  .pid = 0x0108,  },
-   { .vid = SYNAPTICS_VENDOR_ID,  .pid = 0x0109,  },
-   { .vid = SYNAPTICS_VENDOR_ID,  .pid = 0x010A,  },
-+  { .vid = SYNAPTICS_VENDOR_ID,  .pid = 0x010B,  },
-   { .vid = SYNAPTICS_VENDOR_ID,  .pid = 0x010D,  },
-   { .vid = SYNAPTICS_VENDOR_ID,  .pid = 0x010E,  },
-   { .vid = SYNAPTICS_VENDOR_ID,  .pid = 0x0123,  },
 diff --git a/libfprint/drivers/validity/validity.c b/libfprint/drivers/validity/validity.c
 new file mode 100644
-index 0000000..4f71db6
+index 0000000..4a87b23
 --- /dev/null
 +++ b/libfprint/drivers/validity/validity.c
-@@ -0,0 +1,1714 @@
+@@ -0,0 +1,1750 @@
 +/*
 + * Main driver for Validity/Synaptics VCSFW fingerprint sensors
 + *
@@ -243,11 +84,11 @@ index 0000000..4f71db6
 +
 +G_DEFINE_TYPE (FpiDeviceValidity, fpi_device_validity, FP_TYPE_DEVICE)
 +
++/* 138a:0090, 138a:0097 and 138a:009d have HAL data but are left out:
++ * 0097's 55E sensor (hardware 0x0071/0x000d, type 0x00db) has no capture
++ * support yet, and 0090 and 009d have not been tested with this driver. */
 +static const FpIdEntry id_table[] = {
-+  { .vid = 0x138A, .pid = 0x0090, .driver_data = VALIDITY_DEV_90 },
-+  { .vid = 0x138A, .pid = 0x0097, .driver_data = VALIDITY_DEV_97 },
 +  { .vid = 0x06CB, .pid = 0x009A, .driver_data = VALIDITY_DEV_9A },
-+  { .vid = 0x138A, .pid = 0x009D, .driver_data = VALIDITY_DEV_9D },
 +  { .vid = 0x138A, .pid = 0x00AB, .driver_data = VALIDITY_DEV_AB },
 +  { .vid = 0x06CB, .pid = 0x00CB, .driver_data = VALIDITY_DEV_CB },
 +  { .vid = 0x06CB, .pid = 0x00B7, .driver_data = VALIDITY_DEV_B7 },
@@ -494,7 +335,7 @@ index 0000000..4f71db6
 +    }
 +
 +  /* GET_FW_INFO response: first 2 bytes are status.
-+   * 0x0000 = fwext loaded, 0xb004 = no fwext, others = error */
++   * 0x0000 = fwext loaded, VCSFW_STATUS_NO_FW = no fwext, others = error */
 +  if (transfer->actual_length >= 2)
 +    {
 +      guint16 status = 0;
@@ -1525,6 +1366,42 @@ index 0000000..4f71db6
 +      return;
 +    }
 +
++  /* Capture needs the sensor's type: without it every enroll, verify and
++   * identify stops at the first capture command. Report that at open
++   * instead of opening a device that cannot capture. Emulation has no
++   * TLS session and never identifies the sensor, so it is not affected. */
++  if (self->tls.secure_rx && !self->sensor.type_info)
++    {
++      GError *error;
++
++      if (self->sensor.device_info)
++        {
++          error = fpi_device_error_new_msg (FP_DEVICE_ERROR_NOT_SUPPORTED,
++                                            "Sensor %s (type 0x%04x) is not "
++                                            "supported by this driver",
++                                            self->sensor.device_info->name,
++                                            self->sensor.device_info->type);
++        }
++      else if (self->sensor.ident.hw_major || self->sensor.ident.hw_version)
++        {
++          error = fpi_device_error_new_msg (FP_DEVICE_ERROR_NOT_SUPPORTED,
++                                            "Sensor hardware major=0x%04x "
++                                            "version=0x%04x is not supported "
++                                            "by this driver",
++                                            self->sensor.ident.hw_major,
++                                            self->sensor.ident.hw_version);
++        }
++      else
++        {
++          error = fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
++                                            "Could not identify the sensor "
++                                            "hardware");
++        }
++
++      fpi_ssm_mark_failed (ssm, error);
++      return;
++    }
++
 +  /* All init commands sent. Mark open complete. */
 +  fpi_ssm_mark_completed (ssm);
 +}
@@ -1926,10 +1803,10 @@ index 0000000..4f71db6
 +}
 diff --git a/libfprint/drivers/validity/validity.h b/libfprint/drivers/validity/validity.h
 new file mode 100644
-index 0000000..98d9218
+index 0000000..d0388f9
 --- /dev/null
 +++ b/libfprint/drivers/validity/validity.h
-@@ -0,0 +1,475 @@
+@@ -0,0 +1,494 @@
 +/*
 + * Validity/Synaptics VCSFW fingerprint sensor driver
 + *
@@ -2163,12 +2040,24 @@ index 0000000..98d9218
 +  DELETE_GET_STORAGE_RECV,
 +  DELETE_LOOKUP_USER,
 +  DELETE_LOOKUP_USER_RECV,
++  /* DB-write arming is required before each del_record mutation: bare
++   * cmd 0x48 is refused with status 0x04b6 (0xd51 fw 6.7 build 164), and
++   * Windows sends db_write_enable before every delete-class mutation
++   * (observed as the 3685-byte sealed transfer in USB captures). */
++  DELETE_WRITE_ENABLE,
++  DELETE_WRITE_ENABLE_RECV,
 +  DELETE_DEL_RECORD,
 +  DELETE_DEL_RECORD_RECV,
++  DELETE_CLEANUPS,
++  DELETE_CLEANUPS_RECV,
 +  DELETE_GET_OWNER,            /* re-read the deleted finger's user record */
 +  DELETE_GET_OWNER_RECV,
++  DELETE_WRITE_ENABLE2,        /* re-arm for the owner-record deletion */
++  DELETE_WRITE_ENABLE2_RECV,
 +  DELETE_DEL_OWNER,            /* delete that record if it is now empty */
 +  DELETE_DEL_OWNER_RECV,
++  DELETE_CLEANUPS2,
++  DELETE_CLEANUPS2_RECV,
 +  DELETE_DONE,
 +  DELETE_NUM_STATES,
 +} ValidityDeleteState;
@@ -2378,6 +2267,13 @@ index 0000000..98d9218
 +void validity_list (FpDevice *device);
 +void validity_delete (FpDevice *device);
 +void validity_clear_storage (FpDevice *device);
++
++/* Print identity helpers (validity_verify.c) -- exposed for unit testing */
++GBytes *validity_print_get_identity (FpPrint *print,
++                                     guint16 *out_subtype);
++GVariant *validity_listed_print_data (guint16       subtype,
++                                      const guint8 *id,
++                                      gsize         id_len);
 +
 +/* Match correlation helpers (validity_verify.c) -- exposed for unit testing */
 +gboolean validity_print_matches_record (FpPrint                   *print,
@@ -6021,10 +5917,10 @@ index 0000000..d66a83d
 +                                                 gsize             *out_len);
 diff --git a/libfprint/drivers/validity/validity_enroll.c b/libfprint/drivers/validity/validity_enroll.c
 new file mode 100644
-index 0000000..782bb20
+index 0000000..624a704
 --- /dev/null
 +++ b/libfprint/drivers/validity/validity_enroll.c
-@@ -0,0 +1,1593 @@
+@@ -0,0 +1,1584 @@
 +/*
 + * Enrollment state machine for Validity/Synaptics VCSFW sensors
 + *
@@ -6155,11 +6051,10 @@ index 0000000..782bb20
 +
 +  if (error)
 +    {
++      /* A cancelled wait is reported as the cancellation it is. */
 +      if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
 +        {
-+          fpi_ssm_mark_failed (ssm,
-+                               fpi_device_error_new (FP_DEVICE_ERROR_REMOVED));
-+          g_error_free (error);
++          fpi_ssm_mark_failed (ssm, error);
 +          return;
 +        }
 +      /* Scan-complete timeout — finger was likely stale (no fresh placement).
@@ -6316,18 +6211,10 @@ index 0000000..782bb20
 +
 +  if (error)
 +    {
-+      if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
-+        {
-+          g_clear_error (&error);
-+          fpi_ssm_mark_failed (ssm,
-+                               fpi_device_error_new (FP_DEVICE_ERROR_REMOVED));
-+        }
-+      else
-+        {
-+          /* fpi_ssm_mark_failed takes ownership of the error (and here
-+           * synchronously frees the SSM); do not free it again. */
-+          fpi_ssm_mark_failed (ssm, g_steal_pointer (&error));
-+        }
++      /* fpi_ssm_mark_failed takes ownership of the error (and here
++       * synchronously frees the SSM); do not free it again. A cancelled
++       * wait is reported as the cancellation it is. */
++      fpi_ssm_mark_failed (ssm, g_steal_pointer (&error));
 +      return;
 +    }
 +
@@ -7620,7 +7507,7 @@ index 0000000..782bb20
 +}
 diff --git a/libfprint/drivers/validity/validity_fwext.c b/libfprint/drivers/validity/validity_fwext.c
 new file mode 100644
-index 0000000..6f1d7cf
+index 0000000..1a0ffaf
 --- /dev/null
 +++ b/libfprint/drivers/validity/validity_fwext.c
 @@ -0,0 +1,771 @@
@@ -7702,10 +7589,10 @@ index 0000000..6f1d7cf
 +{
 +  memset (info, 0, sizeof (*info));
 +
-+  /* Status 0xB004 (bytes: 0xb0 0x04) means no firmware loaded.
-+   * python-validity checks: rsp[0]==0xb0 and rsp[1]==4
-+   * Our vcsfw_cmd_send reads status as uint16 LE from the first 2 bytes,
-+   * so wire bytes {0xb0, 0x04} -> status = 0x04B0 in LE. */
++  /* Wire bytes {0xb0, 0x04} mean no firmware loaded (python-validity
++   * checks rsp[0] == 0xb0 and rsp[1] == 4). The status is read as a
++   * little-endian uint16, so they arrive here as VCSFW_STATUS_NO_FW,
++   * 0x04B0. */
 +  if (status == VCSFW_STATUS_NO_FW)
 +    {
 +      info->loaded = FALSE;
@@ -11686,10 +11573,10 @@ index 0000000..ac62105
 +void validity_sensor_state_clear (ValiditySensorState *state);
 diff --git a/libfprint/drivers/validity/validity_tls.c b/libfprint/drivers/validity/validity_tls.c
 new file mode 100644
-index 0000000..f0b5609
+index 0000000..1f0c73e
 --- /dev/null
 +++ b/libfprint/drivers/validity/validity_tls.c
-@@ -0,0 +1,2113 @@
+@@ -0,0 +1,2110 @@
 +/*
 + * TLS session management for Validity/Synaptics VCSFW fingerprint sensors
 + *
@@ -12473,9 +12360,13 @@ index 0000000..f0b5609
 +      return FALSE;
 +    }
 +
++  const guint8 *x_le = decrypted;
++  const guint8 *y_le = decrypted + TLS_EC_COORD_SIZE;
 +  const guint8 *d_le = decrypted + 2 * TLS_EC_COORD_SIZE;
 +
-+  /* Use derive_private_key approach (ignoring x,y which may be zeros) */
++  /* The key is built from d alone, as python-validity does
++   * (derive_private_key): sensors paired by recent Windows drivers store
++   * x and y as zeros. */
 +  guint8 d_be[TLS_EC_COORD_SIZE];
 +  for (gsize i = 0; i < TLS_EC_COORD_SIZE; i++)
 +    d_be[i] = d_le[TLS_EC_COORD_SIZE - 1 - i];
@@ -12484,16 +12375,68 @@ index 0000000..f0b5609
 +
 +  /* Derive public key Q = d * G on P-256 */
 +  EC_GROUP *group = EC_GROUP_new_by_curve_name (NID_X9_62_prime256v1);
-+  EC_POINT *pub_pt = EC_POINT_new (group);
-+  EC_POINT_mul (group, pub_pt, d_bn, NULL, NULL, NULL);
-+
++  EC_POINT *pub_pt = group ? EC_POINT_new (group) : NULL;
 +  guint8 pub_uncompressed[1 + 2 * TLS_EC_COORD_SIZE]; /* 0x04 || x || y */
-+  size_t pt_len = EC_POINT_point2oct (group, pub_pt,
-+                                      POINT_CONVERSION_UNCOMPRESSED,
-+                                      pub_uncompressed,
-+                                      sizeof (pub_uncompressed), NULL);
++  size_t pt_len = 0;
++
++  /* d = 0 gives the point at infinity, which encodes as a single byte, so
++   * the length check below also rejects it. */
++  if (d_bn && pub_pt &&
++      EC_POINT_mul (group, pub_pt, d_bn, NULL, NULL, NULL) == 1)
++    {
++      pt_len = EC_POINT_point2oct (group, pub_pt,
++                                   POINT_CONVERSION_UNCOMPRESSED,
++                                   pub_uncompressed,
++                                   sizeof (pub_uncompressed), NULL);
++    }
 +  EC_POINT_free (pub_pt);
 +  EC_GROUP_free (group);
++
++  /* When the sensor did store x and y, they must be the point derived from
++   * d. A mismatch means the decrypted block is not a key this sensor will
++   * accept; failing here gives a clear error instead of a fatal alert
++   * partway through the handshake. */
++  const gchar *key_problem = NULL;
++  gboolean have_stored_pub = FALSE;
++
++  for (gsize i = 0; i < 2 * TLS_EC_COORD_SIZE; i++)
++    have_stored_pub |= (x_le[i] != 0);
++
++  if (pt_len != sizeof (pub_uncompressed))
++    {
++      key_problem = "TLS flash: could not derive the public key from the "
++                    "stored private key";
++    }
++  else if (have_stored_pub)
++    {
++      gboolean match = TRUE;
++
++      for (gsize i = 0; i < TLS_EC_COORD_SIZE; i++)
++        {
++          match &= (x_le[TLS_EC_COORD_SIZE - 1 - i] == pub_uncompressed[1 + i]);
++          match &= (y_le[TLS_EC_COORD_SIZE - 1 - i] ==
++                    pub_uncompressed[1 + TLS_EC_COORD_SIZE + i]);
++        }
++      if (!match)
++        key_problem = "TLS flash: the stored public key does not match the "
++                      "stored private key";
++    }
++  else
++    {
++      fp_dbg ("TLS flash: no stored public key to check the private key "
++              "against");
++    }
++
++  if (key_problem)
++    {
++      BN_clear_free (d_bn);
++      OPENSSL_cleanse (decrypted, total_dec);
++      g_free (decrypted);
++      OPENSSL_cleanse (d_be, sizeof (d_be));
++      g_set_error_literal (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_PROTO,
++                           key_problem);
++      return FALSE;
++    }
 +
 +  EVP_PKEY *pkey = NULL;
 +  OSSL_PARAM_BLD *bld = OSSL_PARAM_BLD_new ();
@@ -12512,7 +12455,7 @@ index 0000000..f0b5609
 +  EVP_PKEY_CTX_free (pctx);
 +  OSSL_PARAM_free (params);
 +  OSSL_PARAM_BLD_free (bld);
-+  BN_free (d_bn);
++  BN_clear_free (d_bn);
 +  OPENSSL_cleanse (decrypted, total_dec);
 +  g_free (decrypted);
 +  OPENSSL_cleanse (d_be, sizeof (d_be));
@@ -12614,10 +12557,11 @@ index 0000000..f0b5609
 +    {
 +      /* Do NOT free ecdh_pubkey here: it is stored below and used for the
 +       * ECDH handshake. Freeing it (then storing the dangling pointer) is a
-+       * use-after-free / double-free. The signature check is non-fatal to
-+       * match python-validity, which also proceeds on some devices whose
-+       * blobs do not verify against the shipped firmware public key.
-+       * SECURITY: leaving this non-fatal means the sensor's ECDH key is not
++       * use-after-free / double-free.
++       * python-validity treats this failure as fatal (fwpub.verify raises
++       * InvalidSignature). It stays non-fatal here until testers confirm
++       * that no supported sensor's blob fails against its fw_pubkey data
++       * file. SECURITY: while it is non-fatal, the sensor's ECDH key is not
 +       * authenticated; see the driver notes on the fw_pubkey data files. */
 +      fp_warn ("TLS flash: ECDH blob signature verification failed "
 +               "(non-fatal, continuing)");
@@ -13054,14 +12998,22 @@ index 0000000..f0b5609
 +  /* ---- Generate ephemeral ECDH key pair ---- */
 +  EVP_PKEY *params_key = NULL;
 +  EVP_PKEY_CTX *pctx = EVP_PKEY_CTX_new_from_name (NULL, "EC", NULL);
-+
-+  EVP_PKEY_keygen_init (pctx);
 +  OSSL_PARAM gen_params[] = {
 +    OSSL_PARAM_utf8_string (OSSL_PKEY_PARAM_GROUP_NAME, (char *) "prime256v1", 0),
 +    OSSL_PARAM_END,
 +  };
-+  EVP_PKEY_CTX_set_params (pctx, gen_params);
-+  EVP_PKEY_generate (pctx, &params_key);
++
++  if (!pctx ||
++      EVP_PKEY_keygen_init (pctx) != 1 ||
++      EVP_PKEY_CTX_set_params (pctx, gen_params) != 1 ||
++      EVP_PKEY_generate (pctx, &params_key) != 1)
++    {
++      fp_warn ("TLS: failed to generate the ephemeral ECDH key");
++      EVP_PKEY_CTX_free (pctx);
++      EVP_PKEY_free (params_key);
++      g_byte_array_free (output, TRUE);
++      return NULL;
++    }
 +  EVP_PKEY_CTX_free (pctx);
 +
 +  if (tls->session_key)
@@ -13072,33 +13024,28 @@ index 0000000..f0b5609
 +  guint8 pre_master_secret[32];
 +  size_t pms_len = 0;
 +
++  /* Every step must succeed, and the secret must be exactly 32 bytes: a
++   * failed derive leaves the buffer as uninitialised stack, and the keys
++   * derived from it would be garbage that the sensor rejects much later
++   * with a far less useful error. */
 +  EVP_PKEY_CTX *derive_ctx = EVP_PKEY_CTX_new (tls->session_key, NULL);
-+  EVP_PKEY_derive_init (derive_ctx);
-+  EVP_PKEY_derive_set_peer (derive_ctx, tls->ecdh_q);
-+  EVP_PKEY_derive (derive_ctx, NULL, &pms_len);
-+  EVP_PKEY_derive (derive_ctx, pre_master_secret, &pms_len);
++  if (!derive_ctx ||
++      EVP_PKEY_derive_init (derive_ctx) != 1 ||
++      EVP_PKEY_derive_set_peer (derive_ctx, tls->ecdh_q) != 1 ||
++      EVP_PKEY_derive (derive_ctx, NULL, &pms_len) != 1 ||
++      pms_len != sizeof (pre_master_secret) ||
++      EVP_PKEY_derive (derive_ctx, pre_master_secret, &pms_len) != 1 ||
++      pms_len != sizeof (pre_master_secret))
++    {
++      fp_warn ("TLS: ECDH key agreement with the sensor's key failed");
++      EVP_PKEY_CTX_free (derive_ctx);
++      OPENSSL_cleanse (pre_master_secret, sizeof (pre_master_secret));
++      g_byte_array_free (output, TRUE);
++      return NULL;
++    }
 +  EVP_PKEY_CTX_free (derive_ctx);
 +
 +  /* ---- Derive master_secret and key_block ---- */
-+  {
-+    GString *hex = g_string_new ("TLS server_random: ");
-+    for (gsize i = 0; i < TLS_RANDOM_SIZE; i++)
-+      g_string_append_printf (hex, "%02x", tls->server_random[i]);
-+    fp_dbg ("%s", hex->str);
-+    g_string_free (hex, TRUE);
-+  }
-+  {
-+    GChecksum *hc = g_checksum_copy (tls->handshake_hash);
-+    guint8 hd[32];
-+    gsize hl = 32;
-+    g_checksum_get_digest (hc, hd, &hl);
-+    g_checksum_free (hc);
-+    GString *hex = g_string_new ("TLS hash after srv: ");
-+    for (gsize i = 0; i < 32; i++)
-+      g_string_append_printf (hex, "%02x", hd[i]);
-+    fp_dbg ("%s", hex->str);
-+    g_string_free (hex, TRUE);
-+  }
 +
 +  guint8 seed[2 * TLS_RANDOM_SIZE];
 +  memcpy (seed, tls->client_random, TLS_RANDOM_SIZE);
@@ -13133,15 +13080,7 @@ index 0000000..f0b5609
 +
 +  /* 1. Certificate (type 0x0B) */
 +  {
-+    fp_dbg ("TLS cert_len=%zu, cert first 20 bytes:", tls->tls_cert_len);
-+    {
-+      GString *hex = g_string_new ("  cert: ");
-+      gsize dump_len = MIN (tls->tls_cert_len, 40);
-+      for (gsize i = 0; i < dump_len; i++)
-+        g_string_append_printf (hex, "%02x", tls->tls_cert[i]);
-+      fp_dbg ("%s", hex->str);
-+      g_string_free (hex, TRUE);
-+    }
++    fp_dbg ("TLS cert_len=%zu", tls->tls_cert_len);
 +
 +    GByteArray *cert_body = g_byte_array_new ();
 +    guint8 cert_prefix[] = { 0xac, 0x16 };
@@ -13166,18 +13105,6 @@ index 0000000..f0b5609
 +    hs_append_msg (hs_msgs, tls->handshake_hash,
 +                   TLS_HS_CERTIFICATE, wrapped2->data, wrapped2->len);
 +    g_byte_array_free (wrapped2, TRUE);
-+    {
-+      GChecksum *hc = g_checksum_copy (tls->handshake_hash);
-+      guint8 hd[32];
-+      gsize hl = 32;
-+      g_checksum_get_digest (hc, hd, &hl);
-+      g_checksum_free (hc);
-+      GString *hex = g_string_new ("TLS hash after cert: ");
-+      for (gsize i = 0; i < 32; i++)
-+        g_string_append_printf (hex, "%02x", hd[i]);
-+      fp_dbg ("%s", hex->str);
-+      g_string_free (hex, TRUE);
-+    }
 +  }
 +
 +  /* 2. ClientKeyExchange (type 0x10) */
@@ -13204,28 +13131,8 @@ index 0000000..f0b5609
 +    guint8 *kex_body = pubpoint;
 +    gsize kex_body_len = pubpoint_len;
 +
-+    {
-+      GString *hex = g_string_new ("TLS kex_body: ");
-+      for (gsize i = 0; i < 65; i++)
-+        g_string_append_printf (hex, "%02x", kex_body[i]);
-+      fp_dbg ("%s", hex->str);
-+      g_string_free (hex, TRUE);
-+    }
-+
 +    hs_append_msg (hs_msgs, tls->handshake_hash,
 +                   TLS_HS_CLIENT_KEY_EXCHANGE, kex_body, kex_body_len);
-+    {
-+      GChecksum *hc = g_checksum_copy (tls->handshake_hash);
-+      guint8 hd[32];
-+      gsize hl = 32;
-+      g_checksum_get_digest (hc, hd, &hl);
-+      g_checksum_free (hc);
-+      GString *hex = g_string_new ("TLS hash after kex: ");
-+      for (gsize i = 0; i < 32; i++)
-+        g_string_append_printf (hex, "%02x", hd[i]);
-+      fp_dbg ("%s", hex->str);
-+      g_string_free (hex, TRUE);
-+    }
 +  }
 +
 +  /* 3. CertificateVerify (type 0x0F) */
@@ -13237,21 +13144,32 @@ index 0000000..f0b5609
 +    g_checksum_get_digest (hash_copy, hs_hash, &hash_len);
 +    g_checksum_free (hash_copy);
 +
-+    {
-+      GString *hex = g_string_new ("TLS hs_hash for CertVerify: ");
-+      for (gsize i = 0; i < 32; i++)
-+        g_string_append_printf (hex, "%02x", hs_hash[i]);
-+      fp_dbg ("%s", hex->str);
-+      g_string_free (hex, TRUE);
-+    }
-+
 +    /* ECDSA sign pre-hashed value */
 +    size_t sig_len = 0;
++    guint8 *signature = NULL;
 +    EVP_PKEY_CTX *raw_ctx = EVP_PKEY_CTX_new (tls->priv_key, NULL);
-+    EVP_PKEY_sign_init (raw_ctx);
-+    EVP_PKEY_sign (raw_ctx, NULL, &sig_len, hs_hash, 32);
-+    guint8 *signature = g_malloc (sig_len);
-+    EVP_PKEY_sign (raw_ctx, signature, &sig_len, hs_hash, 32);
++
++    if (!raw_ctx ||
++        EVP_PKEY_sign_init (raw_ctx) != 1 ||
++        EVP_PKEY_sign (raw_ctx, NULL, &sig_len, hs_hash, 32) != 1 ||
++        sig_len == 0)
++      {
++        fp_warn ("TLS: failed to sign CertificateVerify");
++        EVP_PKEY_CTX_free (raw_ctx);
++        g_byte_array_free (output, TRUE);
++        g_byte_array_free (hs_msgs, TRUE);
++        return NULL;
++      }
++    signature = g_malloc (sig_len);
++    if (EVP_PKEY_sign (raw_ctx, signature, &sig_len, hs_hash, 32) != 1)
++      {
++        fp_warn ("TLS: failed to sign CertificateVerify");
++        EVP_PKEY_CTX_free (raw_ctx);
++        g_free (signature);
++        g_byte_array_free (output, TRUE);
++        g_byte_array_free (hs_msgs, TRUE);
++        return NULL;
++      }
 +    EVP_PKEY_CTX_free (raw_ctx);
 +
 +    /* Self-verify the CertVerify signature */
@@ -13304,17 +13222,6 @@ index 0000000..f0b5609
 +                    vd_seed, vd_seed_len,
 +                    verify_data, TLS_VERIFY_DATA_SIZE);
 +
-+  {
-+    GString *hex = g_string_new ("TLS Finished hs_hash: ");
-+    for (gsize i = 0; i < 32; i++)
-+      g_string_append_printf (hex, "%02x", hs_hash[i]);
-+    g_string_append_printf (hex, " verify_data: ");
-+    for (gsize i = 0; i < TLS_VERIFY_DATA_SIZE; i++)
-+      g_string_append_printf (hex, "%02x", verify_data[i]);
-+    fp_dbg ("%s", hex->str);
-+    g_string_free (hex, TRUE);
-+  }
-+
 +  /* Build Finished handshake message: type(1) || 3-byte-len || verify_data */
 +  guint8 fin_msg[4 + TLS_VERIFY_DATA_SIZE];
 +  validity_pack (fin_msg, sizeof (fin_msg), "btd",
@@ -13349,15 +13256,6 @@ index 0000000..f0b5609
 +  g_free (encrypted);
 +
 +  *out_len = output->len;
-+
-+  /* Debug: hex dump the full client finish */
-+  {
-+    GString *hex = g_string_new ("TLS_CF:");
-+    for (gsize i = 0; i < output->len; i++)
-+      g_string_append_printf (hex, "%02x", output->data[i]);
-+    fp_dbg ("%s", hex->str);
-+    g_string_free (hex, TRUE);
-+  }
 +
 +  return g_byte_array_free (output, FALSE);
 +}
@@ -13489,21 +13387,7 @@ index 0000000..f0b5609
 +                            sf_seed, sf_seed_len,
 +                            expected_vd, TLS_VERIFY_DATA_SIZE);
 +
-+          {
-+            GString *hex = g_string_new ("TLS ServerFinished hs_hash: ");
-+            for (gsize i = 0; i < 32; i++)
-+              g_string_append_printf (hex, "%02x", hs_hash[i]);
-+            g_string_append_printf (hex, " expected_vd: ");
-+            for (gsize i = 0; i < TLS_VERIFY_DATA_SIZE; i++)
-+              g_string_append_printf (hex, "%02x", expected_vd[i]);
-+            g_string_append_printf (hex, " received_vd: ");
-+            for (gsize i = 0; i < TLS_VERIFY_DATA_SIZE; i++)
-+              g_string_append_printf (hex, "%02x", received_vd[i]);
-+            fp_dbg ("%s", hex->str);
-+            g_string_free (hex, TRUE);
-+          }
-+
-+          if (memcmp (received_vd, expected_vd, TLS_VERIFY_DATA_SIZE) != 0)
++          if (CRYPTO_memcmp (received_vd, expected_vd, TLS_VERIFY_DATA_SIZE) != 0)
 +            {
 +              g_free (decrypted);
 +              g_set_error (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_PROTO,
@@ -14057,10 +13941,10 @@ index 0000000..5de5e15
 +                                            FpDevice *dev);
 diff --git a/libfprint/drivers/validity/validity_verify.c b/libfprint/drivers/validity/validity_verify.c
 new file mode 100644
-index 0000000..157556a
+index 0000000..f013258
 --- /dev/null
 +++ b/libfprint/drivers/validity/validity_verify.c
-@@ -0,0 +1,1885 @@
+@@ -0,0 +1,2088 @@
 +/*
 + * Verify and Identify state machines for Validity/Synaptics VCSFW sensors
 + *
@@ -14129,13 +14013,8 @@ index 0000000..157556a
 +
 +  if (error)
 +    {
-+      if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
-+        {
-+          fpi_ssm_mark_failed (ssm,
-+                               fpi_device_error_new (FP_DEVICE_ERROR_REMOVED));
-+          g_error_free (error);
-+          return;
-+        }
++      /* A cancelled wait is reported as the cancellation it is, not as a
++       * removed device. */
 +      fpi_ssm_mark_failed (ssm, error);
 +      return;
 +    }
@@ -14363,6 +14242,11 @@ index 0000000..157556a
 +          break;
 +
 +        default:
++          /* python-validity reads only tags 1, 3 and 4. The sensor also
++           * sends tags 2 (4 bytes), 5 (32 bytes, verify only) and 6 (40
++           * bytes) as seen on 06cb:00b7, which are unidentified. Tag 6 is
++           * not what the post-match readback uses: that fetches the record
++           * with get_user, using the dbid from tag 1. */
 +          fp_dbg ("parse_match_result: ignoring unknown tag %u (len=%u)",
 +                  tag, entry_len);
 +          break;
@@ -14372,32 +14256,140 @@ index 0000000..157556a
 +  return TRUE;
 +}
 +
-+/* TRUE if @user's identity is @print's fpi-data id string, compared by length
-+ * and bytes. Every enrollment creates its own user record under the id string
-+ * that enroll also stores as the print's fpi-data, so this is what ties a
-+ * print to its chip record. A print with no or an empty id string, or a
-+ * record without a readable identity, belongs to nothing. */
++/* The fpi-data of a print the list path builds from a record whose identity
++ * is not a clean string, or whose finger subtype has no FpFinger value: the
++ * record's raw subtype and its identity bytes. */
++#define VALIDITY_PRINT_DATA_RAW_TYPE "(qay)"
++
++/* Whether a record identity can be stored as the "s" fpi-data that enroll
++ * writes: non-empty, valid UTF-8 and free of NUL bytes. Windows and
++ * python-validity identities are binary SIDs and are not. */
 +static gboolean
-+print_owns_record (FpPrint            *print,
-+                   const ValidityUser *user)
++identity_is_clean_string (const guint8 *id, gsize id_len)
++{
++  return id_len > 0 &&
++         memchr (id, 0, id_len) == NULL &&
++         g_utf8_validate ((const gchar *) id, id_len, NULL);
++}
++
++/**
++ * validity_print_get_identity:
++ * @print: an enrolled or listed print
++ * @out_subtype: (out): the finger subtype the print stands for, 0 if none
++ *
++ * The chip identity and finger subtype @print stands for. A print this
++ * driver enrolled carries its identity as an "s" fpi-data and its finger as
++ * the print's FpFinger. A print listed from a record that cannot be stored
++ * that way carries "(qay)": the record's raw subtype and identity bytes.
++ *
++ * Returns: (transfer full) (nullable): the identity bytes, or %NULL if
++ *   @print has no usable identity
++ */
++GBytes *
++validity_print_get_identity (FpPrint *print,
++                             guint16 *out_subtype)
 +{
 +  g_autoptr(GVariant) data = NULL;
-+  const gchar *print_id;
-+  gsize print_id_len;
++
++  *out_subtype = 0;
++  g_object_get (print, "fpi-data", &data, NULL);
++  if (!data)
++    return NULL;
++
++  if (g_variant_is_of_type (data, G_VARIANT_TYPE_STRING))
++    {
++      gsize len;
++      const gchar *id = g_variant_get_string (data, &len);
++
++      if (len == 0)
++        return NULL;
++      *out_subtype = validity_finger_to_subtype (fp_print_get_finger (print));
++      return g_bytes_new (id, len);
++    }
++
++  if (g_variant_is_of_type (data,
++                            G_VARIANT_TYPE (VALIDITY_PRINT_DATA_RAW_TYPE)))
++    {
++      g_autoptr(GVariant) bytes = NULL;
++      const guint8 *id;
++      guint16 subtype;
++      gsize len;
++
++      g_variant_get (data, "(q@ay)", &subtype, &bytes);
++      id = g_variant_get_fixed_array (bytes, &len, 1);
++      if (len == 0)
++        return NULL;
++      *out_subtype = subtype;
++      return g_bytes_new (id, len);
++    }
++
++  return NULL;
++}
++
++/**
++ * validity_listed_print_data:
++ * @subtype: the record's finger subtype
++ * @id: (nullable): the record's identity bytes
++ * @id_len: length of @id
++ *
++ * The fpi-data the list path gives a print for one finger of a record. A
++ * clean string identity with a subtype that maps to an FpFinger keeps the
++ * "s" form enroll writes, so prints this driver enrolled stay equal to the
++ * copies fprintd stored. Anything else gets "(qay)" with the raw subtype
++ * and identity bytes, so the print still serialises, and can be matched
++ * and deleted as exactly that record's finger. A record with no readable
++ * identity gets "(qay)" with no bytes, which belongs to nothing.
++ *
++ * Returns: (transfer floating): the fpi-data
++ */
++GVariant *
++validity_listed_print_data (guint16       subtype,
++                            const guint8 *id,
++                            gsize         id_len)
++{
++  if (id && identity_is_clean_string (id, id_len) &&
++      validity_subtype_to_finger (subtype) >= 0)
++    {
++      g_autofree gchar *str = g_strndup ((const gchar *) id, id_len);
++
++      return g_variant_new_string (str);
++    }
++
++  return g_variant_new ("(q@ay)", subtype,
++                        g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE,
++                                                   id ? id : (const guint8 *) "",
++                                                   id ? id_len : 0, 1));
++}
++
++/* TRUE if @user's identity is @print's identity (see
++ * validity_print_get_identity), compared by length and bytes. Every
++ * enrollment creates its own user record under the id string that enroll
++ * also stores as the print's fpi-data, so this is what ties a print to its
++ * chip record. A print with no or an empty identity, or a record without a
++ * readable identity, belongs to nothing. On success *@out_subtype is the
++ * finger subtype @print stands for (0 if none). */
++static gboolean
++print_owns_record (FpPrint            *print,
++                   const ValidityUser *user,
++                   guint16            *out_subtype)
++{
++  g_autoptr(GBytes) print_id = NULL;
 +  const guint8 *record_id;
 +  gsize record_id_len;
++  guint16 subtype;
 +
-+  g_object_get (print, "fpi-data", &data, NULL);
-+  if (!data || !g_variant_is_of_type (data, G_VARIANT_TYPE_STRING))
++  print_id = validity_print_get_identity (print, &subtype);
++  if (!print_id)
 +    return FALSE;
 +
-+  print_id = g_variant_get_string (data, &print_id_len);
-+  if (print_id_len == 0)
++  if (!validity_db_user_get_id (user, &record_id, &record_id_len) ||
++      record_id_len != g_bytes_get_size (print_id) ||
++      memcmp (record_id, g_bytes_get_data (print_id, NULL), record_id_len) != 0)
 +    return FALSE;
 +
-+  return validity_db_user_get_id (user, &record_id, &record_id_len) &&
-+         record_id_len == print_id_len &&
-+         memcmp (record_id, print_id, print_id_len) == 0;
++  if (out_subtype)
++    *out_subtype = subtype;
++  return TRUE;
 +}
 +
 +/**
@@ -14414,12 +14406,14 @@ index 0000000..157556a
 + * string that enroll also stores as the print's fpi-data, so the match is
 + * @print's only if all of these hold:
 + *   - @user is the record the chip named (@match->user_dbid),
-+ *   - the record's identity equals @print's fpi-data id string,
-+ *   - the matched finger subtype is @print's finger, and the record holds
-+ *     a finger of that subtype.
-+ * Anything short of that, including a print with no id string, is not a
-+ * match. python-validity's VerifyStart makes the same check on the user
-+ * record (usr.dbid == usrid).
++ *   - the record's identity equals @print's identity,
++ *   - the matched finger subtype is the one @print stands for (its finger,
++ *     or for a "(qay)" print the stored subtype), and the record holds a
++ *     finger of that subtype.
++ * A record can hold several fingers under one identity, so the subtype is
++ * what ties the match to one of them. Anything short of that, including a
++ * print with no identity or subtype, is not a match. python-validity's
++ * VerifyStart makes the same check on the user record (usr.dbid == usrid).
 + *
 + * Returns: %TRUE if the chip's match is a match for @print
 + */
@@ -14429,6 +14423,7 @@ index 0000000..157556a
 +                               const ValidityUser        *user)
 +{
 +  gboolean has_finger = FALSE;
++  guint16 subtype = 0;
 +
 +  if (!print || !match || !match->matched || !user)
 +    return FALSE;
@@ -14436,10 +14431,10 @@ index 0000000..157556a
 +  if (user->dbid != match->user_dbid)
 +    return FALSE;
 +
-+  if (!print_owns_record (print, user))
++  if (!print_owns_record (print, user, &subtype))
 +    return FALSE;
 +
-+  if (validity_finger_to_subtype (fp_print_get_finger (print)) != match->subtype)
++  if (subtype == 0 || subtype != match->subtype)
 +    return FALSE;
 +
 +  for (guint16 i = 0; i < user->finger_count; i++)
@@ -15241,31 +15236,36 @@ index 0000000..157556a
 +              if (finger >= 0)
 +                fp_print_set_finger (print, (FpFinger) finger);
 +
-+              /* Set fpi-data to the identity id string, matching what
-+               * enroll stores (g_variant_new_string(user_id)), so the print
-+               * serialises and fp_print_equal() can match it against a saved
-+               * print. */
++              /* Every listed print gets fpi-data, or fp_print_serialize()
++               * crashes on it. A print this driver enrolled gets the id
++               * string enroll stored, so fp_print_equal() matches it against
++               * fprintd's copy; any other record gets its raw subtype and
++               * identity bytes (see validity_listed_print_data). */
 +              {
 +                const guint8 *id_bytes = NULL;
 +                gsize id_len = 0;
 +
-+                if (validity_db_user_get_id (&user, &id_bytes, &id_len))
++                if (!validity_db_user_get_id (&user, &id_bytes, &id_len))
 +                  {
-+                    g_autofree gchar *id =
-+                      g_strndup ((const gchar *) id_bytes, id_len);
-+                    /* The id comes straight off the device. g_variant_new_string
-+                     * aborts (g_critical) on non-UTF-8 input, so validate first;
-+                     * a print with unset fpi-data simply won't match, which is the
-+                     * right outcome for a garbage record. */
-+                    if (g_utf8_validate (id, -1, NULL))
-+                      g_object_set (print, "fpi-data",
-+                                    g_variant_new_string (id), NULL);
-+                    else
-+                      fp_warn ("Skipping non-UTF-8 identity in stored print");
++                    id_bytes = NULL;
++                    id_len = 0;
 +                  }
++                g_object_set (print, "fpi-data",
++                              validity_listed_print_data (user.fingers[i].subtype,
++                                                          id_bytes, id_len),
++                              NULL);
 +              }
 +
-+              g_ptr_array_add (prints_array, print);
++              /* FpPrint is GInitiallyUnowned: fp_print_new() returns a
++               * floating reference. Sink it so the array's free-func owns
++               * it, like realtek/goodixmoc do in their list paths. Without
++               * the sink the array's g_object_unref and any consumer that
++               * sinks the print (PyGObject, fprintd) both claim the single
++               * floating ref and the print is freed while still in use
++               * (use-after-free observed via list_prints_sync on real
++               * hardware: garbage refcounts, assertion cascades, SIGSEGV
++               * in fp_print_serialize). */
++              g_ptr_array_add (prints_array, g_object_ref_sink (print));
 +            }
 +
 +          validity_user_clear (&user);
@@ -15384,12 +15384,11 @@ index 0000000..157556a
 +                             guint16            *out_finger_dbid,
 +                             gboolean           *out_leaves_empty)
 +{
-+  guint16 subtype;
++  guint16 subtype = 0;
 +
-+  if (!print || !user || !print_owns_record (print, user))
++  if (!print || !user || !print_owns_record (print, user, &subtype))
 +    return FALSE;
 +
-+  subtype = validity_finger_to_subtype (fp_print_get_finger (print));
 +  if (subtype == 0)
 +    return FALSE;
 +
@@ -15430,7 +15429,7 @@ index 0000000..157556a
 +
 +  return user->dbid == owner_dbid &&
 +         user->finger_count == 0 &&
-+         print_owns_record (print, user);
++         print_owns_record (print, user, NULL);
 +}
 +
 +
@@ -15473,13 +15472,17 @@ index 0000000..157556a
 +
 +  self->delete_storage_dbid = self->list_storage.dbid;
 +
-+  /* Extract finger subtype from the print to delete */
++  /* The finger subtype the print stands for, for the not-found message;
++   * the lookup itself matches on identity and subtype per record. */
 +  {
 +    FpPrint *print = NULL;
-+    fpi_device_get_delete_data (dev, &print);
++    GBytes *identity;
 +
-+    FpFinger finger = fp_print_get_finger (print);
-+    self->delete_finger_subtype = validity_finger_to_subtype (finger);
++    fpi_device_get_delete_data (dev, &print);
++    identity = validity_print_get_identity (print,
++                                            &self->delete_finger_subtype);
++    if (identity)
++      g_bytes_unref (identity);
 +  }
 +
 +  self->list_user_idx = 0;
@@ -15527,7 +15530,7 @@ index 0000000..157556a
 +       * finger we simply could not read. */
 +      self->delete_reclaim = (self->delete_scan_ok &&
 +                              self->delete_total_fingers == 1);
-+      fpi_ssm_jump_to_state (ssm, DELETE_DEL_RECORD);
++      fpi_ssm_jump_to_state (ssm, DELETE_WRITE_ENABLE);
 +      return;
 +    }
 +
@@ -15617,6 +15620,52 @@ index 0000000..157556a
 +  fp_info ("Deleted finger record: dbid=%u", self->delete_finger_dbid);
 +  self->delete_finger_deleted = TRUE;
 +
++  /* Always run call_cleanups after the mutation; DELETE_CLEANUPS_RECV then
++   * decides whether to walk the owner-record path. */
++  fpi_ssm_next_state (ssm);
++}
++
++static void
++delete_write_enable (FpiSsm            *ssm,
++                     FpiDeviceValidity *self)
++{
++  gsize blob_len;
++  const guint8 *blob = validity_db_get_write_enable_blob (self, &blob_len);
++
++  vcsfw_tls_cmd_send (self, ssm, blob, blob_len, NULL);
++}
++
++static void
++delete_write_enable_recv (FpiSsm            *ssm,
++                          FpiDeviceValidity *self)
++{
++  if (self->cmd_response_status != VCSFW_STATUS_OK)
++    fp_warn ("db_write_enable failed: status=0x%04x",
++             self->cmd_response_status);
++  fpi_ssm_next_state (ssm);
++}
++
++static void
++delete_cleanups (FpiSsm            *ssm,
++                 FpiDeviceValidity *self)
++{
++  gsize cmd_len;
++  guint8 *cmd = validity_db_build_cmd_call_cleanups (&cmd_len);
++
++  vcsfw_tls_cmd_send (self, ssm, cmd, cmd_len, NULL);
++  g_free (cmd);
++}
++
++static void
++delete_cleanups_recv (FpiSsm            *ssm,
++                      FpiDeviceValidity *self)
++{
++  /* 0x0491 = "nothing to commit" is fine here */
++  if (self->cmd_response_status != VCSFW_STATUS_OK &&
++      self->cmd_response_status != 0x0491)
++    fp_warn ("call_cleanups failed: status=0x%04x",
++             self->cmd_response_status);
++
 +  /* del_record of a finger leaves its user record behind. Remove that too
 +   * if the print was its only finger -- except when this delete empties the
 +   * chip, where the partition erase in delete_ssm_done removes it anyway and
@@ -15669,7 +15718,7 @@ index 0000000..157556a
 +    }
 +
 +  if (empty)
-+    fpi_ssm_next_state (ssm);
++    fpi_ssm_jump_to_state (ssm, DELETE_WRITE_ENABLE2);
 +  else
 +    fpi_ssm_jump_to_state (ssm, DELETE_DONE);
 +}
@@ -15699,7 +15748,7 @@ index 0000000..157556a
 +  else
 +    fp_info ("Deleted empty user record: dbid=%u", self->delete_owner_dbid);
 +
-+  fpi_ssm_next_state (ssm);
++  fpi_ssm_jump_to_state (ssm, DELETE_CLEANUPS2);
 +}
 +
 +static void
@@ -15726,12 +15775,28 @@ index 0000000..157556a
 +      delete_lookup_user_recv (ssm, self);
 +      break;
 +
++    case DELETE_WRITE_ENABLE:
++      delete_write_enable (ssm, self);
++      break;
++
++    case DELETE_WRITE_ENABLE_RECV:
++      delete_write_enable_recv (ssm, self);
++      break;
++
 +    case DELETE_DEL_RECORD:
 +      delete_del_record (ssm, self);
 +      break;
 +
 +    case DELETE_DEL_RECORD_RECV:
 +      delete_del_record_recv (ssm, self);
++      break;
++
++    case DELETE_CLEANUPS:
++      delete_cleanups (ssm, self);
++      break;
++
++    case DELETE_CLEANUPS_RECV:
++      delete_cleanups_recv (ssm, self);
 +      break;
 +
 +    case DELETE_GET_OWNER:
@@ -15742,12 +15807,34 @@ index 0000000..157556a
 +      delete_get_owner_recv (ssm, self);
 +      break;
 +
++    case DELETE_WRITE_ENABLE2:
++      delete_write_enable (ssm, self);
++      break;
++
++    case DELETE_WRITE_ENABLE2_RECV:
++      delete_write_enable_recv (ssm, self);
++      break;
++
 +    case DELETE_DEL_OWNER:
 +      delete_del_owner (ssm, self);
 +      break;
 +
 +    case DELETE_DEL_OWNER_RECV:
 +      delete_del_owner_recv (ssm, self);
++      break;
++
++    case DELETE_CLEANUPS2:
++      delete_cleanups (ssm, self);
++      break;
++
++    case DELETE_CLEANUPS2_RECV:
++      {
++        if (self->cmd_response_status != VCSFW_STATUS_OK &&
++            self->cmd_response_status != 0x0491)
++          fp_warn ("call_cleanups (2nd) failed: status=0x%04x",
++                   self->cmd_response_status);
++        fpi_ssm_jump_to_state (ssm, DELETE_DONE);
++      }
 +      break;
 +
 +    case DELETE_DONE:
@@ -16346,10 +16433,10 @@ index 0000000..75d4eb0
 +}
 diff --git a/libfprint/drivers/validity/vcsfw_protocol.h b/libfprint/drivers/validity/vcsfw_protocol.h
 new file mode 100644
-index 0000000..b961fcc
+index 0000000..4d5695f
 --- /dev/null
 +++ b/libfprint/drivers/validity/vcsfw_protocol.h
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,133 @@
 +/*
 + * VCSFW protocol definitions for Validity/Synaptics fingerprint sensors
 + *
@@ -16410,7 +16497,9 @@ index 0000000..b961fcc
 +
 +/* ---- VCSFW Response Status Codes ---- */
 +#define VCSFW_STATUS_OK 0x0000
-+#define VCSFW_STATUS_NO_FW 0xB004
++/* Status words are read little-endian from the first two response bytes,
++ * so a no-firmware reply (wire bytes b0 04) reads as 0x04B0. */
++#define VCSFW_STATUS_NO_FW 0x04B0
 +
 +/* ---- Callback types ---- */
 +
@@ -16482,7 +16571,7 @@ index 0000000..b961fcc
 +                              gsize                data_len,
 +                              ValidityVersionInfo *info);
 diff --git a/libfprint/fprint-list-udev-hwdb.c b/libfprint/fprint-list-udev-hwdb.c
-index 539f3e6..216ce5b 100644
+index 539f3e6..42f823d 100644
 --- a/libfprint/fprint-list-udev-hwdb.c
 +++ b/libfprint/fprint-list-udev-hwdb.c
 @@ -80,18 +80,15 @@ static const FpIdEntry allowlist_id_table[] = {
@@ -16504,15 +16593,9 @@ index 539f3e6..216ce5b 100644
    { .vid = 0x06cb, .pid = 0x00d8 },
    { .vid = 0x06cb, .pid = 0x00da },
    { .vid = 0x06cb, .pid = 0x00dc },
-@@ -136,13 +133,9 @@ static const FpIdEntry allowlist_id_table[] = {
-   { .vid = 0x138a, .pid = 0x003c },
-   { .vid = 0x138a, .pid = 0x003d },
-   { .vid = 0x138a, .pid = 0x003f },
--  { .vid = 0x138a, .pid = 0x0090 },
-   { .vid = 0x138a, .pid = 0x0092 },
-   { .vid = 0x138a, .pid = 0x0094 },
--  { .vid = 0x138a, .pid = 0x0097 },
--  { .vid = 0x138a, .pid = 0x009d },
+@@ -142,7 +139,6 @@ static const FpIdEntry allowlist_id_table[] = {
+   { .vid = 0x138a, .pid = 0x0097 },
+   { .vid = 0x138a, .pid = 0x009d },
    { .vid = 0x138a, .pid = 0x00a6 },
 -  { .vid = 0x138a, .pid = 0x00ab },
    { .vid = 0x147e, .pid = 0x1002 },
@@ -16580,15 +16663,10 @@ index 274d740..fc11d2f 100644
 +   fun:g_checksum_get_digest
 +}
 diff --git a/tests/meson.build b/tests/meson.build
-index aad0675..f6a2c97 100644
+index d218e04..f6a2c97 100644
 --- a/tests/meson.build
 +++ b/tests/meson.build
-@@ -59,10 +59,12 @@ drivers_tests = {
-     'fpcmoc': {},
- 	'realtek': {},
- 	'realtek-5816': {},
-+	'realtek-storage-errors': {},
-     'focaltech_moc': { 'timeout': 30 },
+@@ -64,6 +64,7 @@ drivers_tests = {
      'focaltech_moc-6553': {},
      'mafpmoc': {},
      'secugen': {},
@@ -16596,16 +16674,7 @@ index aad0675..f6a2c97 100644
  }
  
  if get_option('introspection')
-@@ -292,7 +294,7 @@ else
-         args: ['-c', 'exit 77']
-     )
- 
--    foreach driver_test: drivers_tests
-+    foreach driver_test, _args : drivers_tests
-         test(driver_test,
-             sh,
-             args: ['-c', 'exit 77']
-@@ -321,8 +323,18 @@ if 'virtual_image' in drivers
+@@ -322,8 +323,18 @@ if 'virtual_image' in drivers
      ]
  endif
  
@@ -16624,7 +16693,7 @@ index aad0675..f6a2c97 100644
  foreach test_name: unit_tests
      if unit_tests_deps.has_key(test_name)
          missing_deps = false
-@@ -348,12 +360,19 @@ foreach test_name: unit_tests
+@@ -349,12 +360,19 @@ foreach test_name: unit_tests
          extra_deps = []
      endif
  
@@ -16644,616 +16713,12 @@ index aad0675..f6a2c97 100644
          install: installed_tests,
          install_dir: installed_tests_execdir,
      )
-diff --git a/tests/realtek-storage-errors/custom.pcapng b/tests/realtek-storage-errors/custom.pcapng
-new file mode 100644
-index 0000000000000000000000000000000000000000..529633f7dfea246ede5e3985621fb669e2f17b46
-GIT binary patch
-literal 42036
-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
-VIg8hWt=|@!0KTkA>mtuJ`9C%+s*L~u
-
-literal 0
-HcmV?d00001
-
-diff --git a/tests/realtek-storage-errors/custom.py b/tests/realtek-storage-errors/custom.py
-new file mode 100644
-index 0000000..e3f85df
---- /dev/null
-+++ b/tests/realtek-storage-errors/custom.py
-@@ -0,0 +1,98 @@
-+#!/usr/bin/env python3
-+
-+# Deleting a print that is not in the sensor's storage makes the realtek driver
-+# fail its task SSM, which is the path that used to hand an already-freed GError
-+# to fpi_device_delete_complete(). Reading the reported error is therefore the
-+# point of this test: before the fix it read freed memory, and the GError was
-+# freed a second time when the GTask finalized.
-+#
-+# The print below is a stored realtek print, serialized, whose template is
-+# deliberately not on the device.
-+#
-+# The same session then enrolls a finger and enrolls it again, checking that the
-+# duplicate is reported as FP_DEVICE_ERROR_DATA_DUPLICATE rather than PROTO.
-+
-+import base64
-+import traceback
-+import sys
-+import gi
-+
-+gi.require_version('FPrint', '2.0')
-+from gi.repository import FPrint, GLib
-+
-+# Exit with error on any exception, included those happening in async callbacks
-+sys.excepthook = lambda *args: (traceback.print_exception(*args), sys.exit(1))
-+
-+# A stored print for user 'testuser', right index finger, user id
-+# 'FP1-20260101-7-DEADBEEF-test'.
-+STORED_PRINT = base64.b64decode(
-+    'RlAzAQAAAHJlYWx0ZWsAMAABB3Rlc3R1c2VyAABGUDEtMjAyNjAxMDEtNy1ERUFEQkVFRi10ZXN0AAAhSQsAAAAAAP9GUDEtMjAyNjAxMDEtNy1ERUFEQkVFRi10ZXN0ACh5YXkpAHZAOBoODA==')
-+
-+ctx = GLib.main_context_default()
-+
-+c = FPrint.Context()
-+c.enumerate()
-+devices = c.get_devices()
-+
-+d = devices[0]
-+del devices
-+
-+assert d.get_driver() == "realtek"
-+assert d.has_feature(FPrint.DeviceFeature.STORAGE)
-+assert d.has_feature(FPrint.DeviceFeature.STORAGE_DELETE)
-+assert d.has_feature(FPrint.DeviceFeature.STORAGE_CLEAR)
-+
-+d.open_sync()
-+
-+# Make sure the device holds no templates, so the print below cannot match.
-+d.clear_storage_sync()
-+
-+p = FPrint.Print.deserialize(STORED_PRINT)
-+assert p.get_driver() == "realtek"
-+assert p.get_device_stored()
-+assert p.get_finger() == FPrint.Finger.RIGHT_INDEX
-+
-+print("deleting a print that is not in the device storage")
-+try:
-+    d.delete_print_sync(p)
-+except GLib.Error as error:
-+    print("delete reported: {}".format(error.message))
-+    assert error.matches(FPrint.DeviceError.quark(), FPrint.DeviceError.PROTO)
-+    assert error.message
-+else:
-+    assert False, "deleting a template that is not stored should fail"
-+del p
-+print("delete attempt done")
-+
-+# Storage is still empty, so enrolling the same finger twice must report the
-+# error class expected by fprintd.
-+
-+def enroll_progress(*args):
-+    print('enroll progress: ' + str(args))
-+
-+template = FPrint.Print.new(d)
-+
-+print("enrolling")
-+assert d.get_finger_status() == FPrint.FingerStatusFlags.NONE
-+p = d.enroll_sync(template, None, enroll_progress, None)
-+assert d.get_finger_status() == FPrint.FingerStatusFlags.NONE
-+print("enroll done")
-+
-+print("enrolling duplicate")
-+template = FPrint.Print.new(d)
-+assert d.get_finger_status() == FPrint.FingerStatusFlags.NONE
-+try:
-+    d.enroll_sync(template, None, enroll_progress, None)
-+except GLib.Error as error:
-+    assert error.matches(FPrint.DeviceError.quark(),
-+                         FPrint.DeviceError.DATA_DUPLICATE)
-+else:
-+    raise AssertionError("Duplicate enrollment unexpectedly succeeded")
-+assert d.get_finger_status() == FPrint.FingerStatusFlags.NONE
-+print("duplicate enrollment rejected")
-+
-+d.delete_print_sync(p)
-+d.close_sync()
-+
-+del d
-+del c
-diff --git a/tests/realtek-storage-errors/device b/tests/realtek-storage-errors/device
-new file mode 100644
-index 0000000..5fb3314
---- /dev/null
-+++ b/tests/realtek-storage-errors/device
-@@ -0,0 +1,333 @@
-+P: /devices/pci0000:00/0000:00:08.1/0000:c5:00.4/usb1/1-1
-+N: bus/usb/001/002=12010102EF020140412503FA01000301020109022E00010104A0FA0904000004FF02000507050102000200070583031000080705840310000807058202000200
-+E: BUSNUM=001
-+E: DEVNAME=/dev/bus/usb/001/002
-+E: DEVNUM=002
-+E: DEVTYPE=usb_device
-+E: DRIVER=usb
-+E: ID_AUTOSUSPEND=1
-+E: ID_BUS=usb
-+E: ID_MODEL=Realtek_USB2.0_Finger_Print_Bridge
-+E: ID_MODEL_ENC=Realtek\x20USB2.0\x20Finger\x20Print\x20Bridge
-+E: ID_MODEL_ID=fa03
-+E: ID_PATH=pci-0000:c5:00.4-usb-0:1
-+E: ID_PATH_TAG=pci-0000_c5_00_4-usb-0_1
-+E: ID_PATH_WITH_USB_REVISION=pci-0000:c5:00.4-usbv2-0:1
-+E: ID_PERSIST=0
-+E: ID_REVISION=0001
-+E: ID_SERIAL=Generic_Realtek_USB2.0_Finger_Print_Bridge_201801010001
-+E: ID_SERIAL_SHORT=201801010001
-+E: ID_USB_INTERFACES=:ff0200:
-+E: ID_USB_MODEL=Realtek_USB2.0_Finger_Print_Bridge
-+E: ID_USB_MODEL_ENC=Realtek\x20USB2.0\x20Finger\x20Print\x20Bridge
-+E: ID_USB_MODEL_ID=fa03
-+E: ID_USB_REVISION=0001
-+E: ID_USB_SERIAL=Generic_Realtek_USB2.0_Finger_Print_Bridge_201801010001
-+E: ID_USB_SERIAL_SHORT=201801010001
-+E: ID_USB_VENDOR=Generic
-+E: ID_USB_VENDOR_ENC=Generic
-+E: ID_USB_VENDOR_ID=2541
-+E: ID_VENDOR=Generic
-+E: ID_VENDOR_ENC=Generic
-+E: ID_VENDOR_ID=2541
-+E: MAJOR=189
-+E: MINOR=1
-+E: NVME_HOST_IFACE=none
-+E: PRODUCT=2541/fa03/1
-+E: SUBSYSTEM=usb
-+E: TYPE=239/2/1
-+E: __DEVCONTEXT=system_u:object_r:usb_device_t:s0
-+A: authorized=1\n
-+A: avoid_reset_quirk=0\n
-+A: bConfigurationValue=1\n
-+A: bDeviceClass=ef\n
-+A: bDeviceProtocol=01\n
-+A: bDeviceSubClass=02\n
-+A: bMaxPacketSize0=64\n
-+A: bMaxPower=500mA\n
-+A: bNumConfigurations=1\n
-+A: bNumInterfaces= 1\n
-+A: bcdDevice=0001\n
-+A: bmAttributes=a0\n
-+H: bos_descriptors=050F2900021C100500DF60DDD88945C74C9CD2659D9E648A9F00000306B00115000810110103000000
-+A: busnum=1\n
-+A: configuration=Realtek USB2.0 Finger Print Bridge\n
-+H: descriptors=12010102EF020140412503FA01000301020109022E00010104A0FA0904000004FF02000507050102000200070583031000080705840310000807058202000200
-+A: dev=189:1\n
-+A: devnum=2\n
-+A: devpath=1\n
-+L: driver=../../../../../../bus/usb/drivers/usb
-+L: firmware_node=../../../../../LNXSYSTM:00/LNXSYBUS:00/PNP0A08:00/device:17/device:1c/device:1d/device:1e
-+A: idProduct=fa03\n
-+A: idVendor=2541\n
-+A: ltm_capable=no\n
-+A: manufacturer=Generic\n
-+A: maxchild=0\n
-+A: physical_location/dock=no\n
-+A: physical_location/horizontal_position=center\n
-+A: physical_location/lid=no\n
-+A: physical_location/panel=left\n
-+A: physical_location/vertical_position=center\n
-+L: port=../1-0:1.0/usb1-port1
-+A: power/active_duration=518410\n
-+A: power/autosuspend=2\n
-+A: power/autosuspend_delay_ms=2000\n
-+A: power/connected_duration=20466012\n
-+A: power/control=auto\n
-+A: power/level=auto\n
-+A: power/persist=1\n
-+A: power/runtime_active_time=520324\n
-+A: power/runtime_status=active\n
-+A: power/runtime_suspended_time=19945452\n
-+A: power/wakeup=disabled\n
-+A: power/wakeup_abort_count=\n
-+A: power/wakeup_active=\n
-+A: power/wakeup_active_count=\n
-+A: power/wakeup_count=\n
-+A: power/wakeup_expire_count=\n
-+A: power/wakeup_last_time_ms=\n
-+A: power/wakeup_max_time_ms=\n
-+A: power/wakeup_total_time_ms=\n
-+A: product=Realtek USB2.0 Finger Print Bridge\n
-+A: quirks=0x0\n
-+A: removable=removable\n
-+A: rx_lanes=1\n
-+A: serial=201801010001\n
-+A: speed=480\n
-+A: tx_lanes=1\n
-+A: urbnum=8124388\n
-+A: version= 2.01\n
-+
-+P: /devices/pci0000:00/0000:00:08.1/0000:c5:00.4/usb1
-+N: bus/usb/001/001=12010002090001406B1D020001070302010109021900010100E0000904000001090000000705810304000C
-+E: BUSNUM=001
-+E: CURRENT_TAGS=:seat:
-+E: DEVNAME=/dev/bus/usb/001/001
-+E: DEVNUM=001
-+E: DEVTYPE=usb_device
-+E: DRIVER=usb
-+E: ID_AUTOSUSPEND=1
-+E: ID_BUS=usb
-+E: ID_FOR_SEAT=usb-pci-0000_c5_00_4
-+E: ID_MODEL=xHCI_Host_Controller
-+E: ID_MODEL_ENC=xHCI\x20Host\x20Controller
-+E: ID_MODEL_FROM_DATABASE=2.0 root hub
-+E: ID_MODEL_ID=0002
-+E: ID_PATH=pci-0000:c5:00.4
-+E: ID_PATH_TAG=pci-0000_c5_00_4
-+E: ID_REVISION=0701
-+E: ID_SERIAL=Linux_7.1.10-200.fc44.x86_64_xhci-hcd_xHCI_Host_Controller_0000:c5:00.4
-+E: ID_SERIAL_SHORT=0000:c5:00.4
-+E: ID_USB_INTERFACES=:090000:
-+E: ID_USB_MODEL=xHCI_Host_Controller
-+E: ID_USB_MODEL_ENC=xHCI\x20Host\x20Controller
-+E: ID_USB_MODEL_ID=0002
-+E: ID_USB_REVISION=0701
-+E: ID_USB_SERIAL=Linux_7.1.10-200.fc44.x86_64_xhci-hcd_xHCI_Host_Controller_0000:c5:00.4
-+E: ID_USB_SERIAL_SHORT=0000:c5:00.4
-+E: ID_USB_VENDOR=Linux_7.1.10-200.fc44.x86_64_xhci-hcd
-+E: ID_USB_VENDOR_ENC=Linux\x207.1.10-200.fc44.x86_64\x20xhci-hcd
-+E: ID_USB_VENDOR_ID=1d6b
-+E: ID_VENDOR=Linux_7.1.10-200.fc44.x86_64_xhci-hcd
-+E: ID_VENDOR_ENC=Linux\x207.1.10-200.fc44.x86_64\x20xhci-hcd
-+E: ID_VENDOR_FROM_DATABASE=Linux Foundation
-+E: ID_VENDOR_ID=1d6b
-+E: MAJOR=189
-+E: MINOR=0
-+E: PRODUCT=1d6b/2/701
-+E: SUBSYSTEM=usb
-+E: TAGS=:seat:
-+E: TYPE=9/0/1
-+E: __DEVCONTEXT=system_u:object_r:usb_device_t:s0
-+A: authorized=1\n
-+A: authorized_default=1\n
-+A: avoid_reset_quirk=0\n
-+A: bConfigurationValue=1\n
-+A: bDeviceClass=09\n
-+A: bDeviceProtocol=01\n
-+A: bDeviceSubClass=00\n
-+A: bMaxPacketSize0=64\n
-+A: bMaxPower=0mA\n
-+A: bNumConfigurations=1\n
-+A: bNumInterfaces= 1\n
-+A: bcdDevice=0701\n
-+A: bmAttributes=e0\n
-+A: busnum=1\n
-+A: configuration=
-+H: descriptors=12010002090001406B1D020001070302010109021900010100E0000904000001090000000705810304000C
-+A: dev=189:0\n
-+A: devnum=1\n
-+A: devpath=0\n
-+L: driver=../../../../../bus/usb/drivers/usb
-+L: firmware_node=../../../../LNXSYSTM:00/LNXSYBUS:00/PNP0A08:00/device:17/device:1c/device:1d
-+A: idProduct=0002\n
-+A: idVendor=1d6b\n
-+A: interface_authorized_default=1\n
-+A: ltm_capable=no\n
-+A: manufacturer=Linux 7.1.10-200.fc44.x86_64 xhci-hcd\n
-+A: maxchild=1\n
-+A: power/active_duration=520698\n
-+A: power/autosuspend=0\n
-+A: power/autosuspend_delay_ms=0\n
-+A: power/connected_duration=20466146\n
-+A: power/control=auto\n
-+A: power/level=auto\n
-+A: power/runtime_active_time=520694\n
-+A: power/runtime_status=active\n
-+A: power/runtime_suspended_time=19945450\n
-+A: power/wakeup=disabled\n
-+A: power/wakeup_abort_count=\n
-+A: power/wakeup_active=\n
-+A: power/wakeup_active_count=\n
-+A: power/wakeup_count=\n
-+A: power/wakeup_expire_count=\n
-+A: power/wakeup_last_time_ms=\n
-+A: power/wakeup_max_time_ms=\n
-+A: power/wakeup_total_time_ms=\n
-+A: product=xHCI Host Controller\n
-+A: quirks=0x0\n
-+A: removable=unknown\n
-+A: rx_lanes=1\n
-+A: serial=0000:c5:00.4\n
-+A: speed=480\n
-+A: tx_lanes=1\n
-+A: urbnum=617\n
-+A: version= 2.00\n
-+
-+P: /devices/pci0000:00/0000:00:08.1/0000:c5:00.4
-+E: DRIVER=xhci_hcd
-+E: ID_PATH=pci-0000:c5:00.4
-+E: ID_PATH_TAG=pci-0000_c5_00_4
-+E: ID_PCI_CLASS_FROM_DATABASE=Serial bus controller
-+E: ID_PCI_INTERFACE_FROM_DATABASE=XHCI
-+E: ID_PCI_SUBCLASS_FROM_DATABASE=USB controller
-+E: ID_VENDOR_FROM_DATABASE=Advanced Micro Devices, Inc. [AMD]
-+E: MODALIAS=pci:v00001022d0000151Esv00001F4Csd0000B020bc0Csc03i30
-+E: PCI_CLASS=C0330
-+E: PCI_ID=1022:151E
-+E: PCI_SLOT_NAME=0000:c5:00.4
-+E: PCI_SUBSYS_ID=1F4C:B020
-+E: SUBSYSTEM=pci
-+A: ari_enabled=0\n
-+A: broken_parity_status=0\n
-+A: class=0x0c0330\n
-+H: config=22101E15070410000030030C10008000040030DC0000000000000000000000000000000000000000000000004C1F20B0000000004800000000000000FF0400000000000000000000095008004C1F20B0016403C80000000000000000000000003160000010A00200A18F000030290000040D400040000411000000000000000000000000000000001F007100000000001E00800100000100000000000000000005C08000000000000000000000000000000000000000000000000000000000001100008000E00F0000F00F00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000B00012A010001010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000D000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-+A: consistent_dma_mask_bits=64\n
-+A: current_link_speed=16.0 GT/s PCIe\n
-+A: current_link_width=16\n
-+A: d3cold_allowed=1\n
-+A: dbc=disabled\n
-+A: dbc_bInterfaceProtocol=01\n
-+A: dbc_bcdDevice=0010\n
-+A: dbc_idProduct=0010\n
-+A: dbc_idVendor=1d6b\n
-+A: dbc_manufacturer=Linux Foundation\n
-+A: dbc_poll_interval_ms=64\n
-+A: dbc_product=Linux USB Debug Target\n
-+A: dbc_serial=0001\n
-+A: device=0x151e\n
-+A: dma_mask_bits=64\n
-+L: driver=../../../../bus/pci/drivers/xhci_hcd
-+A: driver_override=(null)\n
-+A: enable=1\n
-+L: firmware_node=../../../LNXSYSTM:00/LNXSYBUS:00/PNP0A08:00/device:17/device:1c
-+L: iommu=../../0000:00:00.2/iommu/ivhd0
-+L: iommu_group=../../../../kernel/iommu_groups/23
-+A: irq=42\n
-+A: link/l0s_aspm=0\n
-+A: link/l1_aspm=0\n
-+A: local_cpulist=0-23\n
-+A: local_cpus=ffffff\n
-+A: max_link_speed=16.0 GT/s PCIe\n
-+A: max_link_width=16\n
-+A: modalias=pci:v00001022d0000151Esv00001F4Csd0000B020bc0Csc03i30\n
-+A: msi_bus=1\n
-+A: msi_irqs/43=msix\n
-+A: numa_node=-1\n
-+A: pools=poolinfo - 0.1\nbuffer-2048         0    0 2048  0\nbuffer-512          0    0  512  0\nbuffer-128          0    0  128  0\nbuffer-32           0    0   32  0\nxHCI 256 port bw ctx arrays    0    0  256  0\nxHCI 1KB stream ctx arrays    0    0 1024  0\nxHCI 256 byte stream ctx arrays    0    0  256  0\nxHCI input/output contexts    2    3 2112  3\nxHCI ring segments   13   13 4096 13\nbuffer-2048         0    0 2048  0\nbuffer-512          0    0  512  0\nbuffer-128          0    0  128  0\nbuffer-32           0    0   32  0\n
-+A: power/control=auto\n
-+A: power/runtime_active_time=522619\n
-+A: power/runtime_status=active\n
-+A: power/runtime_suspended_time=19944850\n
-+A: power/wakeup=enabled\n
-+A: power/wakeup_abort_count=0\n
-+A: power/wakeup_active=0\n
-+A: power/wakeup_active_count=0\n
-+A: power/wakeup_count=0\n
-+A: power/wakeup_expire_count=0\n
-+A: power/wakeup_last_time_ms=0\n
-+A: power/wakeup_max_time_ms=0\n
-+A: power/wakeup_total_time_ms=0\n
-+A: power_state=D0\n
-+A: reset_method=pm\n
-+A: resource=0x00000000dc300000 0x00000000dc3fffff 0x0000000000140204\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n
-+A: revision=0x00\n
-+A: subsystem_device=0xb020\n
-+A: subsystem_vendor=0x1f4c\n
-+L: supplier:pci:0000:c5:00.0=../../../virtual/devlink/pci:0000:c5:00.0--pci:0000:c5:00.4
-+A: vendor=0x1022\n
-+
-+P: /devices/pci0000:00/0000:00:08.1
-+E: DRIVER=pcieport
-+E: ID_MODEL_FROM_DATABASE=Strix/Strix Halo Internal GPP Bridge to Bus [C:A]
-+E: ID_PATH=pci-0000:00:08.1
-+E: ID_PATH_TAG=pci-0000_00_08_1
-+E: ID_PCI_CLASS_FROM_DATABASE=Bridge
-+E: ID_PCI_INTERFACE_FROM_DATABASE=Normal decode
-+E: ID_PCI_SUBCLASS_FROM_DATABASE=PCI bridge
-+E: ID_VENDOR_FROM_DATABASE=Advanced Micro Devices, Inc. [AMD]
-+E: MODALIAS=pci:v00001022d0000150Csv00001F4Csd0000B020bc06sc04i00
-+E: PCI_CLASS=60400
-+E: PCI_ID=1022:150C
-+E: PCI_SLOT_NAME=0000:00:08.1
-+E: PCI_SUBSYS_ID=1F4C:B020
-+E: SUBSYSTEM=pci
-+A: ari_enabled=0\n
-+A: broken_parity_status=0\n
-+A: class=0x060400\n
-+H: config=22100C15070410000000040610008100000000000000000000C5C500D1D1000000DC50DC0100F10F8800000088000000000000005000000000000000FF011E0000000000000000000000000000000000015803C80000000010A042002280000030290000040D7000400C043100000000000040001800010006C5000040003100000000001E00800144001F00000000000000000000000000000000000000000005C081000000E0FE0000000000000000000000000000000000000000000000000D0000004C1F20B000000000000000000000000000000000000000000000000000000000FC27FFFF0000000000000000000000000000000000000000000000000B000127010001010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001900012A00000000000000007F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F7F000000000D0001405F001D000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000250001410100008001000080000000002600014500000000000000000F00000000000000000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF000000000000000000000000000000002700010000000000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C0000389C000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-+A: consistent_dma_mask_bits=32\n
-+A: current_link_speed=16.0 GT/s PCIe\n
-+A: current_link_width=16\n
-+A: d3cold_allowed=1\n
-+A: device=0x150c\n
-+A: dma_mask_bits=32\n
-+L: driver=../../../bus/pci/drivers/pcieport
-+A: driver_override=(null)\n
-+A: enable=2\n
-+L: firmware_node=../../LNXSYSTM:00/LNXSYBUS:00/PNP0A08:00/device:17
-+L: iommu=../0000:00:00.2/iommu/ivhd0
-+L: iommu_group=../../../kernel/iommu_groups/11
-+A: irq=39\n
-+A: local_cpulist=0-23\n
-+A: local_cpus=ffffff\n
-+A: max_link_speed=16.0 GT/s PCIe\n
-+A: max_link_width=16\n
-+A: modalias=pci:v00001022d0000150Csv00001F4Csd0000B020bc06sc04i00\n
-+A: msi_bus=1\n
-+A: msi_irqs/39=msi\n
-+A: numa_node=-1\n
-+A: power/autosuspend_delay_ms=100\n
-+A: power/control=auto\n
-+A: power/runtime_active_time=20467475\n
-+A: power/runtime_status=active\n
-+A: power/runtime_suspended_time=0\n
-+A: power/wakeup=disabled\n
-+A: power/wakeup_abort_count=\n
-+A: power/wakeup_active=\n
-+A: power/wakeup_active_count=\n
-+A: power/wakeup_count=\n
-+A: power/wakeup_expire_count=\n
-+A: power/wakeup_last_time_ms=\n
-+A: power/wakeup_max_time_ms=\n
-+A: power/wakeup_total_time_ms=\n
-+A: power_state=D0\n
-+A: reset_method=pm\n
-+A: resource=0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x000000000000d000 0x000000000000dfff 0x0000000000000101\n0x00000000dc000000 0x00000000dc5fffff 0x0000000000000200\n0x0000008800000000 0x000000880fffffff 0x0000000000102201\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n
-+A: revision=0x00\n
-+A: secondary_bus_number=197\n
-+A: subordinate_bus_number=197\n
-+A: subsystem_device=0xb020\n
-+A: subsystem_vendor=0x1f4c\n
-+A: vendor=0x1022\n
-+
 diff --git a/tests/test-validity.c b/tests/test-validity.c
 new file mode 100644
-index 0000000..169690c
+index 0000000..892fdb4
 --- /dev/null
 +++ b/tests/test-validity.c
-@@ -0,0 +1,7249 @@
+@@ -0,0 +1,7681 @@
 +/*
 + * Unit tests for the validity (VCSFW) fingerprint driver
 + *
@@ -18279,15 +17744,21 @@ index 0000000..169690c
 +/* ================================================================
 + * T3.2: test_fw_info_parse_absent
 + *
-+ * Verify that status VCSFW_STATUS_NO_FW sets loaded=FALSE.
++ * Verify that status VCSFW_STATUS_NO_FW sets loaded=FALSE, and that the
++ * constant is what the sensor's no-firmware reply (wire bytes b0 04)
++ * reads as.
 + * ================================================================ */
 +static void
 +test_fw_info_parse_absent (void)
 +{
 +  ValidityFwInfo info;
++  const guint8 wire[] = { 0xb0, 0x04 };
++  guint16 status = 0;
 +
-+  gboolean ok = validity_fwext_parse_fw_info (NULL, 0,
-+                                              VCSFW_STATUS_NO_FW, &info);
++  g_assert_true (validity_unpack (wire, sizeof (wire), "h", &status));
++  g_assert_cmphex (status, ==, VCSFW_STATUS_NO_FW);
++
++  gboolean ok = validity_fwext_parse_fw_info (NULL, 0, status, &info);
 +
 +  g_assert_true (ok);
 +  g_assert_false (info.loaded);
@@ -20520,6 +19991,247 @@ index 0000000..169690c
 +  g_assert_false (leaves_empty);
 +}
 +
++/* ================================================================
++ * Prints listed from records the driver did not enroll
++ *
++ * Windows and python-validity store a binary SID as the record identity,
++ * and Windows uses finger subtypes with no FpFinger value (245 and up).
++ * The list path gives such prints "(qay)" fpi-data, the raw subtype and
++ * identity bytes, and verify, identify and delete then tie them to exactly
++ * that record and finger.
++ * ================================================================ */
++
++/* A binary SID, NUL bytes included */
++static const guint8 test_sid[] = { 1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0 };
++
++static void
++make_sid_user_record (ValidityUser  *user,
++                      guint16        dbid,
++                      const guint8  *sid,
++                      gsize          sid_len,
++                      const guint16 *subtypes,
++                      guint16        n_fingers)
++{
++  make_user_record (user, dbid, NULL, subtypes, n_fingers);
++  user->identity_len = 8 + sid_len;
++  user->identity = g_malloc0 (user->identity_len);
++  user->identity[0] = 3;
++  user->identity[4] = sid_len;
++  memcpy (user->identity + 8, sid, sid_len);
++}
++
++/* A print as the list path builds it for finger @i of @user */
++static FpPrint *
++make_listed_print (FpDevice           *device,
++                   const ValidityUser *user,
++                   guint16             i)
++{
++  FpPrint *print = g_object_ref_sink (fp_print_new (device));
++  gint finger = validity_subtype_to_finger (user->fingers[i].subtype);
++  const guint8 *id = NULL;
++  gsize id_len = 0;
++
++  fpi_print_set_type (print, FPI_PRINT_RAW);
++  fpi_print_set_device_stored (print, TRUE);
++  if (finger >= 0)
++    fp_print_set_finger (print, (FpFinger) finger);
++  if (!validity_db_user_get_id (user, &id, &id_len))
++    {
++      id = NULL;
++      id_len = 0;
++    }
++  g_object_set (print, "fpi-data",
++                validity_listed_print_data (user->fingers[i].subtype,
++                                            id, id_len),
++                NULL);
++  return print;
++}
++
++/* The fpi-data form for each kind of record, and the identity and subtype
++ * read back from it */
++static void
++test_listed_print_data_forms (void)
++{
++  const guint8 bad_utf8[] = { 0xff, 0xfe, 0x41 };
++
++  g_autoptr(GVariant) native = g_variant_ref_sink (
++    validity_listed_print_data (7, (const guint8 *) "abc", 3));
++  g_autoptr(GVariant) windows_finger = g_variant_ref_sink (
++    validity_listed_print_data (245, (const guint8 *) "abc", 3));
++  g_autoptr(GVariant) sid = g_variant_ref_sink (
++    validity_listed_print_data (7, test_sid, sizeof (test_sid)));
++  g_autoptr(GVariant) not_utf8 = g_variant_ref_sink (
++    validity_listed_print_data (2, bad_utf8, sizeof (bad_utf8)));
++  g_autoptr(GVariant) no_id = g_variant_ref_sink (
++    validity_listed_print_data (7, NULL, 0));
++  g_autoptr(GVariant) bytes = NULL;
++  const guint8 *raw;
++  guint16 subtype;
++  gsize len;
++
++  /* A clean id string with a mappable finger keeps enroll's form */
++  g_assert_cmpstr (g_variant_get_type_string (native), ==, "s");
++  g_assert_cmpstr (g_variant_get_string (native, NULL), ==, "abc");
++
++  g_assert_cmpstr (g_variant_get_type_string (windows_finger), ==, "(qay)");
++  g_assert_cmpstr (g_variant_get_type_string (not_utf8), ==, "(qay)");
++  g_assert_cmpstr (g_variant_get_type_string (no_id), ==, "(qay)");
++
++  /* The SID's bytes are kept whole, NULs included */
++  g_assert_cmpstr (g_variant_get_type_string (sid), ==, "(qay)");
++  g_variant_get (sid, "(q@ay)", &subtype, &bytes);
++  raw = g_variant_get_fixed_array (bytes, &len, 1);
++  g_assert_cmpuint (subtype, ==, 7);
++  g_assert_cmpmem (raw, len, test_sid, sizeof (test_sid));
++}
++
++/* Every listed print serialises, round-trips, and reads back as the record's
++ * identity and subtype */
++static void
++test_listed_print_serialize (void)
++{
++  g_autoptr(FpDevice) device = g_object_new (FPI_TYPE_DEVICE_FAKE, NULL);
++  const guint16 subtypes[] = { 7, 245 };
++  ValidityUser users[3];
++
++  make_user_record (&users[0], 10, ID_RIGHT_INDEX, subtypes, 2);
++  make_sid_user_record (&users[1], 20, test_sid, sizeof (test_sid),
++                        subtypes, 2);
++  make_user_record (&users[2], 30, NULL, subtypes, 1);
++
++  for (guint u = 0; u < G_N_ELEMENTS (users); u++)
++    for (guint16 i = 0; i < users[u].finger_count; i++)
++      {
++        g_autoptr(FpPrint) print = make_listed_print (device, &users[u], i);
++        g_autoptr(FpPrint) back = NULL;
++        g_autoptr(GBytes) id = NULL;
++        g_autoptr(GError) error = NULL;
++        g_autofree guchar *data = NULL;
++        const guint8 *record_id;
++        gsize record_id_len, len = 0;
++        guint16 subtype;
++
++        g_assert_true (fp_print_serialize (print, &data, &len, &error));
++        g_assert_no_error (error);
++        back = fp_print_deserialize (data, len, &error);
++        g_assert_no_error (error);
++        g_assert_true (fp_print_equal (print, back));
++
++        id = validity_print_get_identity (back, &subtype);
++        if (!validity_db_user_get_id (&users[u], &record_id, &record_id_len))
++          {
++            /* A record without an identity: the print belongs to nothing */
++            g_assert_null (id);
++            continue;
++          }
++        g_assert_nonnull (id);
++        g_assert_cmpmem (g_bytes_get_data (id, NULL), g_bytes_get_size (id),
++                         record_id, record_id_len);
++        g_assert_cmpuint (subtype, ==, users[u].fingers[i].subtype);
++      }
++
++  for (guint u = 0; u < G_N_ELEMENTS (users); u++)
++    validity_user_clear (&users[u]);
++}
++
++/* Based on a test by torokgabor1982: a listed SID print matches only its own
++ * record, identity and finger */
++static void
++test_listed_print_match_strict (void)
++{
++  g_autoptr(FpDevice) device = g_object_new (FPI_TYPE_DEVICE_FAKE, NULL);
++  const guint16 subtypes[] = { 245, 246 };
++  g_autoptr(FpPrint) print = NULL;
++  ValidityUser user;
++  ValidityMatchResult match;
++
++  make_sid_user_record (&user, 9, test_sid, sizeof (test_sid), subtypes, 2);
++  print = make_listed_print (device, &user, 0);
++
++  make_match (&match, 9, FP_FINGER_UNKNOWN);
++  match.subtype = 245;
++  g_assert_true (validity_print_matches_record (print, &match, &user));
++
++  /* The record's other finger */
++  match.subtype = 246;
++  g_assert_false (validity_print_matches_record (print, &match, &user));
++
++  /* Another record */
++  match.subtype = 245;
++  match.user_dbid = 18;
++  g_assert_false (validity_print_matches_record (print, &match, &user));
++
++  /* Another identity */
++  match.user_dbid = 9;
++  user.identity[8] ^= 1;
++  g_assert_false (validity_print_matches_record (print, &match, &user));
++  user.identity[8] ^= 1;
++
++  /* A subtype the record does not hold */
++  user.fingers[0].subtype = 247;
++  g_assert_false (validity_print_matches_record (print, &match, &user));
++
++  validity_user_clear (&user);
++}
++
++/* Delete selects exactly the listed print's finger, by its stored subtype:
++ * a SID record holding an index finger (as python-validity enrolls) and a
++ * Windows-only subtype */
++static void
++test_delete_find_finger_listed (void)
++{
++  g_autoptr(FpDevice) device = g_object_new (FPI_TYPE_DEVICE_FAKE, NULL);
++  const guint8 other_sid[] = { 1, 1, 0, 0, 0, 0, 0, 5, 19, 0, 0, 0 };
++  const guint16 subtypes[] = { 7, 245 };
++  const guint16 only_245[] = { 245 };
++  g_autoptr(FpPrint) right_index = NULL;
++  g_autoptr(FpPrint) windows = NULL;
++  ValidityUser user;
++  guint16 finger_dbid = 0xffff;
++  gboolean leaves_empty = TRUE;
++
++  make_sid_user_record (&user, 20, test_sid, sizeof (test_sid), subtypes, 2);
++  right_index = make_listed_print (device, &user, 0);
++  windows = make_listed_print (device, &user, 1);
++
++  g_assert_true (validity_delete_find_finger (right_index, &user,
++                                              &finger_dbid, &leaves_empty));
++  g_assert_cmpuint (finger_dbid, ==, 21);
++  g_assert_false (leaves_empty);
++
++  g_assert_true (validity_delete_find_finger (windows, &user,
++                                              &finger_dbid, &leaves_empty));
++  g_assert_cmpuint (finger_dbid, ==, 22);
++  g_assert_false (leaves_empty);
++  validity_user_clear (&user);
++
++  /* The only finger left: deleting it empties the record */
++  make_sid_user_record (&user, 20, test_sid, sizeof (test_sid), only_245, 1);
++  g_assert_true (validity_delete_find_finger (windows, &user,
++                                              &finger_dbid, &leaves_empty));
++  g_assert_cmpuint (finger_dbid, ==, 21);
++  g_assert_true (leaves_empty);
++  validity_user_clear (&user);
++
++  /* Another SID's record with the same subtypes is never chosen */
++  finger_dbid = 0xffff;
++  leaves_empty = FALSE;
++  make_sid_user_record (&user, 30, other_sid, sizeof (other_sid),
++                        subtypes, 2);
++  g_assert_false (validity_delete_find_finger (windows, &user,
++                                               &finger_dbid, &leaves_empty));
++  validity_user_clear (&user);
++
++  /* The same SID's record without the subtype */
++  make_sid_user_record (&user, 20, test_sid, sizeof (test_sid), subtypes, 1);
++  g_assert_false (validity_delete_find_finger (windows, &user,
++                                               &finger_dbid, &leaves_empty));
++  validity_user_clear (&user);
++
++  g_assert_cmpuint (finger_dbid, ==, 0xffff);
++  g_assert_false (leaves_empty);
++}
++
 +/* After the finger is deleted, its record is removed only if the fresh read
 + * shows the same record, the print's identity and no fingers. */
 +static void
@@ -20651,14 +20363,22 @@ index 0000000..169690c
 +  g_assert_cmpint (DELETE_GET_STORAGE_RECV, ==, 1);
 +  g_assert_cmpint (DELETE_LOOKUP_USER, ==, 2);
 +  g_assert_cmpint (DELETE_LOOKUP_USER_RECV, ==, 3);
-+  g_assert_cmpint (DELETE_DEL_RECORD, ==, 4);
-+  g_assert_cmpint (DELETE_DEL_RECORD_RECV, ==, 5);
-+  g_assert_cmpint (DELETE_GET_OWNER, ==, 6);
-+  g_assert_cmpint (DELETE_GET_OWNER_RECV, ==, 7);
-+  g_assert_cmpint (DELETE_DEL_OWNER, ==, 8);
-+  g_assert_cmpint (DELETE_DEL_OWNER_RECV, ==, 9);
-+  g_assert_cmpint (DELETE_DONE, ==, 10);
-+  g_assert_cmpint (DELETE_NUM_STATES, ==, 11);
++  g_assert_cmpint (DELETE_WRITE_ENABLE, ==, 4);
++  g_assert_cmpint (DELETE_WRITE_ENABLE_RECV, ==, 5);
++  g_assert_cmpint (DELETE_DEL_RECORD, ==, 6);
++  g_assert_cmpint (DELETE_DEL_RECORD_RECV, ==, 7);
++  g_assert_cmpint (DELETE_CLEANUPS, ==, 8);
++  g_assert_cmpint (DELETE_CLEANUPS_RECV, ==, 9);
++  g_assert_cmpint (DELETE_GET_OWNER, ==, 10);
++  g_assert_cmpint (DELETE_GET_OWNER_RECV, ==, 11);
++  g_assert_cmpint (DELETE_WRITE_ENABLE2, ==, 12);
++  g_assert_cmpint (DELETE_WRITE_ENABLE2_RECV, ==, 13);
++  g_assert_cmpint (DELETE_DEL_OWNER, ==, 14);
++  g_assert_cmpint (DELETE_DEL_OWNER_RECV, ==, 15);
++  g_assert_cmpint (DELETE_CLEANUPS2, ==, 16);
++  g_assert_cmpint (DELETE_CLEANUPS2_RECV, ==, 17);
++  g_assert_cmpint (DELETE_DONE, ==, 18);
++  g_assert_cmpint (DELETE_NUM_STATES, ==, 19);
 +}
 +
 +/* ================================================================
@@ -21526,6 +21246,173 @@ index 0000000..169690c
 +  g_free (priv_block);
 +  validity_tls_free (&tls_with_psk);
 +  validity_tls_free (&tls_no_psk);
++}
++
++/* Append a flash block: id(2LE) | size(2LE) | sha256(body) | body */
++static void
++append_flash_block (GByteArray *flash, guint16 id, const guint8 *body,
++                    gsize body_len)
++{
++  guint8 hdr[TLS_FLASH_BLOCK_HEADER_SIZE];
++  gsize hash_len = 32;
++  GChecksum *cs = g_checksum_new (G_CHECKSUM_SHA256);
++
++  FP_WRITE_UINT16_LE (hdr, id);
++  FP_WRITE_UINT16_LE (hdr + 2, body_len);
++  g_checksum_update (cs, body, body_len);
++  g_checksum_get_digest (cs, hdr + 4, &hash_len);
++  g_checksum_free (cs);
++  g_byte_array_append (flash, hdr, sizeof (hdr));
++  g_byte_array_append (flash, body, body_len);
++}
++
++/* Wrap x(32 LE) | y(32 LE) | d(32 LE) the way the sensor stores its
++ * private key, put it behind a cert block, and parse the image. The image
++ * has no ECDH block, so the parse always fails; the caller looks at the
++ * error and at whether the private key was loaded. */
++static GError *
++parse_priv_key_block (ValidityTlsState *tls, const guint8 *x_le,
++                      const guint8 *y_le, const guint8 *d_le)
++{
++  guint8 plain[3 * TLS_EC_COORD_SIZE + TLS_AES_BLOCK_SIZE];
++  guint8 iv[TLS_IV_SIZE];
++  guint8 ct[TLS_IV_SIZE + sizeof (plain)];
++  guint8 mac[TLS_HMAC_SIZE];
++  guint8 body[1 + sizeof (ct) + TLS_HMAC_SIZE];
++  guint8 cert_body[16];
++  guint8 end_marker[4] = { 0xFF, 0xFF, 0x00, 0x00 };
++  unsigned int mac_len = 0;
++  int out_len = 0, final_len = 0;
++  GError *error = NULL;
++
++  memcpy (plain, x_le, TLS_EC_COORD_SIZE);
++  memcpy (plain + TLS_EC_COORD_SIZE, y_le, TLS_EC_COORD_SIZE);
++  memcpy (plain + 2 * TLS_EC_COORD_SIZE, d_le, TLS_EC_COORD_SIZE);
++  /* Standard padding: one full block of 0x10 */
++  memset (plain + 3 * TLS_EC_COORD_SIZE, TLS_AES_BLOCK_SIZE,
++          TLS_AES_BLOCK_SIZE);
++
++  memset (iv, 0x11, sizeof (iv));
++  memcpy (ct, iv, sizeof (iv));
++  EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new ();
++  g_assert_cmpint (EVP_EncryptInit_ex (ctx, EVP_aes_256_cbc (), NULL,
++                                       tls->psk_encryption_key, iv), ==, 1);
++  EVP_CIPHER_CTX_set_padding (ctx, 0);
++  g_assert_cmpint (EVP_EncryptUpdate (ctx, ct + TLS_IV_SIZE, &out_len,
++                                      plain, sizeof (plain)), ==, 1);
++  g_assert_cmpint (EVP_EncryptFinal_ex (ctx, ct + TLS_IV_SIZE + out_len,
++                                        &final_len), ==, 1);
++  EVP_CIPHER_CTX_free (ctx);
++
++  HMAC (EVP_sha256 (), tls->psk_validation_key, TLS_AES_KEY_SIZE,
++        ct, sizeof (ct), mac, &mac_len);
++
++  body[0] = 0x02;
++  memcpy (body + 1, ct, sizeof (ct));
++  memcpy (body + 1 + sizeof (ct), mac, TLS_HMAC_SIZE);
++
++  memset (cert_body, 0xAA, sizeof (cert_body));
++  GByteArray *flash = g_byte_array_new ();
++  append_flash_block (flash, TLS_FLASH_BLOCK_CERT, cert_body,
++                      sizeof (cert_body));
++  append_flash_block (flash, TLS_FLASH_BLOCK_PRIVKEY, body, sizeof (body));
++  g_byte_array_append (flash, end_marker, sizeof (end_marker));
++
++  g_assert_false (validity_tls_parse_flash (tls, flash->data, flash->len,
++                                            &error));
++  g_byte_array_free (flash, TRUE);
++  g_assert_nonnull (error);
++  return error;
++}
++
++static void
++bn_to_le32 (const BIGNUM *bn, guint8 *out)
++{
++  guint8 be[TLS_EC_COORD_SIZE];
++
++  g_assert_cmpint (BN_bn2binpad (bn, be, sizeof (be)), ==, sizeof (be));
++  for (gsize i = 0; i < TLS_EC_COORD_SIZE; i++)
++    out[i] = be[TLS_EC_COORD_SIZE - 1 - i];
++}
++
++/* ================================================================
++ * The stored private key's public point is checked against Q = d*G
++ *
++ * The key is built from d alone. When the sensor also stored x and y,
++ * they must match the point derived from d; zeros (as recent Windows
++ * drivers store) skip the check.
++ * ================================================================ */
++static void
++test_flash_priv_key_public_point (void)
++{
++  EVP_PKEY *pkey = generate_p256_key ();
++  EVP_PKEY *other = generate_p256_key ();
++  BIGNUM *d = NULL, *x = NULL, *y = NULL, *ox = NULL, *oy = NULL;
++  guint8 d_le[TLS_EC_COORD_SIZE], x_le[TLS_EC_COORD_SIZE];
++  guint8 y_le[TLS_EC_COORD_SIZE], ox_le[TLS_EC_COORD_SIZE];
++  guint8 oy_le[TLS_EC_COORD_SIZE], zeros[TLS_EC_COORD_SIZE] = { 0 };
++  ValidityTlsState tls;
++  GError *error = NULL;
++
++  g_assert_cmpint (EVP_PKEY_get_bn_param (pkey, OSSL_PKEY_PARAM_PRIV_KEY, &d), ==, 1);
++  g_assert_cmpint (EVP_PKEY_get_bn_param (pkey, OSSL_PKEY_PARAM_EC_PUB_X, &x), ==, 1);
++  g_assert_cmpint (EVP_PKEY_get_bn_param (pkey, OSSL_PKEY_PARAM_EC_PUB_Y, &y), ==, 1);
++  g_assert_cmpint (EVP_PKEY_get_bn_param (other, OSSL_PKEY_PARAM_EC_PUB_X, &ox), ==, 1);
++  g_assert_cmpint (EVP_PKEY_get_bn_param (other, OSSL_PKEY_PARAM_EC_PUB_Y, &oy), ==, 1);
++  bn_to_le32 (d, d_le);
++  bn_to_le32 (x, x_le);
++  bn_to_le32 (y, y_le);
++  bn_to_le32 (ox, ox_le);
++  bn_to_le32 (oy, oy_le);
++
++  validity_tls_init (&tls);
++  tls.password = test_password;
++  tls.password_len = sizeof (test_password);
++  tls.gwk_sign = test_gwk_sign;
++  tls.gwk_sign_len = sizeof (test_gwk_sign);
++  validity_tls_derive_psk_from_identity (&tls, "Test Product", "SN0001");
++
++  /* Matching point: the key loads (the parse then stops at the missing
++   * ECDH block). */
++  error = parse_priv_key_block (&tls, x_le, y_le, d_le);
++  g_assert_nonnull (tls.priv_key);
++  g_assert_nonnull (strstr (error->message, "incomplete key data"));
++  g_clear_error (&error);
++  g_clear_pointer (&tls.priv_key, EVP_PKEY_free);
++
++  /* No stored point: the key loads without the check. */
++  error = parse_priv_key_block (&tls, zeros, zeros, d_le);
++  g_assert_nonnull (tls.priv_key);
++  g_assert_nonnull (strstr (error->message, "incomplete key data"));
++  g_clear_error (&error);
++  g_clear_pointer (&tls.priv_key, EVP_PKEY_free);
++
++  /* Another key's point: refused. */
++  error = parse_priv_key_block (&tls, ox_le, oy_le, d_le);
++  g_assert_null (tls.priv_key);
++  g_assert_nonnull (strstr (error->message, "does not match"));
++  g_clear_error (&error);
++
++  /* Right x, wrong y: refused. */
++  error = parse_priv_key_block (&tls, x_le, oy_le, d_le);
++  g_assert_null (tls.priv_key);
++  g_assert_nonnull (strstr (error->message, "does not match"));
++  g_clear_error (&error);
++
++  /* d = 0 has no public point: refused. */
++  error = parse_priv_key_block (&tls, zeros, zeros, zeros);
++  g_assert_null (tls.priv_key);
++  g_assert_nonnull (strstr (error->message, "could not derive"));
++  g_clear_error (&error);
++
++  BN_clear_free (d);
++  BN_free (x);
++  BN_free (y);
++  BN_free (ox);
++  BN_free (oy);
++  EVP_PKEY_free (pkey);
++  EVP_PKEY_free (other);
++  validity_tls_free (&tls);
 +}
 +
 +/* ================================================================
@@ -24272,6 +24159,14 @@ index 0000000..169690c
 +                   test_delete_find_finger_other_user);
 +  g_test_add_func ("/validity/delete/find_finger_no_correlation",
 +                   test_delete_find_finger_no_correlation);
++  g_test_add_func ("/validity/list/listed_print_data_forms",
++                   test_listed_print_data_forms);
++  g_test_add_func ("/validity/list/listed_print_serialize",
++                   test_listed_print_serialize);
++  g_test_add_func ("/validity/verify/listed_print_match_strict",
++                   test_listed_print_match_strict);
++  g_test_add_func ("/validity/delete/find_finger_listed",
++                   test_delete_find_finger_listed);
 +  g_test_add_func ("/validity/delete/owner_is_empty",
 +                   test_delete_owner_is_empty);
 +
@@ -24327,6 +24222,8 @@ index 0000000..169690c
 +  /* TLS regression tests */
 +  g_test_add_func ("/validity/tls/regression/flash-parse-needs-psk",
 +                   test_flash_parse_needs_psk);
++  g_test_add_func ("/validity/tls/regression/flash-priv-key-public-point",
++                   test_flash_priv_key_public_point);
 +  g_test_add_func ("/validity/tls/regression/flash-cmd-format",
 +                   test_flash_cmd_format);
 +  g_test_add_func ("/validity/tls/regression/flash-response-header",
@@ -24508,37 +24405,40 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..7cfeab77d5466215a6fb26e3883d9bd6d8891574
 GIT binary patch
 literal 6432
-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
-O_gV2fa*$v0O#45|4sgl<
+zcmcgvTWnNS6g@N32W@~LF$NkUgFM<w+O$nuXoBR@0;S~<(}E^`;6NWzfr6zK#9{^k
+zL8K9o1m(jRc^P7aM1g8d9MFUhLB+%<Nc02z@xiMVA3t@id(Xaed*;!00C%$I-gD2H
+zwf8#foOAch9x)>OO{LVr8B=q7xb|uDt8!J-+TOG(uP#4WwWh5pZ}GzXV9T_E>E&fb
+zOM+F8F9}+~;=+oe>UkT3dFxx+R|M<p=ad$f<SP|WW7L9{){YIq^1|YZ!s4QWjZLk^
+z1;xCisj+Hy$Lh5W%hm?-o@{ArTDM|Z+sgc4X<>O`DdN+Z4|ACZzXG=+0p(Yjs$<>q
+z)oWUdRTg?P@O*fZIOw+j&v79(U<VdusJctR9t-!j&%e}naz|fZy+53Rcr(7=_e~4B
+z)ZVgy>cTwu*?@)ZUumJCZ$r2xej}Vl{L{d%#68{8_*FK3ffD?`fKMZghO*o4kLMw=
+zO%7KE!C_pv!(p@r4QFslrG<w&Mo8ng>v7~T|8lUW4sCiO4zB^9Mnn&){mlN+_@jNw
+z-#4mn*q0dxR3kF*!5Pcsv=lKdJhwf8E^lj2Sr|tHCq$7J9vGZf*`pj?&H%p#ZF(Y3
+zzG)68B6?6Y3N9Ky%U?zw@08#XW0+hn4uZ=Ah{ZKlrqLZP(u&3kX?*Sp8uj_=$6!wf
+z?&*oRjGXRpA)*HrEo~;3tTd(4`_P%0?(<u`Y<4a$JC`kiVJa;%eQRKp%2v)EHF-ZX
+zKG)SSvgNzmAH~^QM_<gcdCQssZ>$Ju0oc&cyDqI@uDdP;-`rc_PDeQ+dQj2Qrtt^6
+zE}Ie4!e8kU(>yPZAZDss9-NTtYAN_8r>mPBPXDKt=aJVyyobN!@aC$a;S>#IrAZ49
+z3@tnDQO+9fdL*~!DYWT{cwYcMEl0cE@cwB0oIrz`rkYfVs!*kBI^J9*Xg8?k7|WRE
+zIz2qe!|m#$&z`c^sp31pJ)?gKJKWrGS?rCq5FVNM>62setNg?-m?`goIh*62FfjoH
+z-}{bfEy(Seg^_fbyZV5S_-_6myz1o7tm9{n4&4{;9disZEcDYQMwJu8<?t(F(30V^
+zKLj`DsJ1AIZ*9|OMPM^IxbNYeyR-(o6GSl9*A51Q@r>*Selzarf?ws}yL0q6@M%-D
+z+YRrJ##id*iKUAVp(i8LS46s<g*7YMK2;Mrn7R2ca;-Byd3v?_XRb%9SA=JOttt-Q
+zomSP=(YcK17^YU+5rdXsChb1{gy7`BD~)sc(>xFUTOW_JYbHahhYzQ&)zq4(RuPSF
+zYPAyhwEL;mpU7htV$fwC&3#pNWN=!I1xCDmHL=z+mkG3LKnz+cT1}oG#Sib4_11r1
+zH60zAR$Tcsu7xh(Z^b=b@J+2Q0G~EnyWQ~qxcf>4eE$A4ub-_h_6{BBp1GNOZu^4V
+zXbrwY=Ai$cJNKS52TUcJPHZ%s+i`XL1TicOw_V3D_uRjTK}&|u{t(>UbGsHr@guv0
+zLw_C59~+vEjSL2(j;DZMiF>->n>yYBK8^Xu<)9xPPm4cClSZEGweVkh<oW$~y!GHM
+z{jGKFcy`L)THU~}1U6mprFIhh4JTNw4$OgLI6tNib3f~ja**>|e=kamjAbKJu4#LK
+zUx&DKIde=79|E6tuWH&ck%2k=pgGC6L)iY-k`|KD+J|t<IrDy>EI!lS+kt2FM4TRM
+za5xdsgNl|mjqiSI-GlFwmB`BiJYDjVT3)oAio96MOBFkmns)rz?q0X1m9t%c`wRZh
+zn)kh~X>WWUkDF7|O6=oJ4mZ$uYzQ@N^%t@DQqu~4X0xNIz$dzf&|#k03odl`y6;{&
+zD|AgO_`}yY`SZP)?A^$|czbypVp!;-yXS?jX(h%S#Goa^XMYH8o)xuUNAbh!^?9f3
+zB*D*qPHT`tO}iKP&4^1Ed^xiPzYh4cDcbFZ_ebxmyQyhU{}$CM+%7zw_p9WwzU%I^
+z`W-PW<V}|t@_v;V?;{2+6|FA*5sP1MXtn3{)U~R;?$Jumk*QVo?)$Hm?}kS!cTM)!
+z>J0MWna6odHkXNN+9wdh!hh+}b!o?#DOx?WCv~lIZbtEC-<n!o20l5cLGG(V$d$%g
+zXcO?a;+`(}rdE&bb@HE$G4vR7_f?#l_S<t4V#X(Va0q=oTN?Ek<~ZqAceK{&jKAlu
+zAxF*uQ;DXdK|Gg4HSG(CVPPCSqGOnQuHp@69+KhX?{Uw^r*C`k*9ixwrj>Ove&5h^
+d^v=<{z^_DXdPL)!IxYu3jrqsrpdU(2`ya{<aLNDx
 
 literal 0
 HcmV?d00001

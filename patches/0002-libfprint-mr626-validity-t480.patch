@@ -1,5 +1,5 @@
 diff --git a/libfprint/drivers/validity/validity.c b/libfprint/drivers/validity/validity.c
-index 4f71db62..30e7b1e2 100644
+index 4a87b23..acdee79 100644
 --- a/libfprint/drivers/validity/validity.c
 +++ b/libfprint/drivers/validity/validity.c
 @@ -586,7 +586,7 @@ open_load_data (FpiSsm            *ssm,
@@ -130,7 +130,7 @@ index 4f71db62..30e7b1e2 100644
        return;
      }
 diff --git a/libfprint/drivers/validity/validity.h b/libfprint/drivers/validity/validity.h
-index 98d92182..53b325dd 100644
+index d0388f9..f2e4d81 100644
 --- a/libfprint/drivers/validity/validity.h
 +++ b/libfprint/drivers/validity/validity.h
 @@ -187,6 +187,17 @@ typedef enum {
@@ -169,7 +169,7 @@ index 98d92182..53b325dd 100644
  /* List prints SSM states */
  typedef enum {
    LIST_GET_STORAGE = 0,
-@@ -318,6 +340,17 @@ struct _FpiDeviceValidity
+@@ -330,6 +352,17 @@ struct _FpiDeviceValidity
    guint    verify_capture_retries;
    gboolean verify_recapture;
  
@@ -187,7 +187,7 @@ index 98d92182..53b325dd 100644
    /* Verify/identify mode flag: TRUE = identify, FALSE = verify */
    gboolean identify_mode;
  
-@@ -447,6 +480,12 @@ void validity_list (FpDevice *device);
+@@ -459,6 +492,12 @@ void validity_list (FpDevice *device);
  void validity_delete (FpDevice *device);
  void validity_clear_storage (FpDevice *device);
  
@@ -197,11 +197,11 @@ index 98d92182..53b325dd 100644
 + * per-finger record writes are not affected. */
 +gboolean validity_flash_writes_allowed (void);
 +
- /* Match correlation helpers (validity_verify.c) -- exposed for unit testing */
- gboolean validity_print_matches_record (FpPrint                   *print,
-                                         const ValidityMatchResult *match,
+ /* Print identity helpers (validity_verify.c) -- exposed for unit testing */
+ GBytes *validity_print_get_identity (FpPrint *print,
+                                      guint16 *out_subtype);
 diff --git a/libfprint/drivers/validity/validity_data.c b/libfprint/drivers/validity/validity_data.c
-index f90fb26a..9b52af6b 100644
+index f90fb26..9b52af6 100644
 --- a/libfprint/drivers/validity/validity_data.c
 +++ b/libfprint/drivers/validity/validity_data.c
 @@ -26,6 +26,9 @@
@@ -297,10 +297,10 @@ index f90fb26a..9b52af6b 100644
  
    for (gsize i = 0; i < G_N_ELEMENTS (common_file_map); i++)
 diff --git a/libfprint/drivers/validity/validity_enroll.c b/libfprint/drivers/validity/validity_enroll.c
-index 782bb20d..3e6b375a 100644
+index 624a704..cccdd53 100644
 --- a/libfprint/drivers/validity/validity_enroll.c
 +++ b/libfprint/drivers/validity/validity_enroll.c
-@@ -1462,6 +1462,93 @@ enroll_reconnect_done (FpiDeviceValidity *self,
+@@ -1453,6 +1453,93 @@ enroll_reconnect_done (FpiDeviceValidity *self,
                                fpi_device_error_new (FP_DEVICE_ERROR_REMOVED));
  }
  
@@ -394,7 +394,7 @@ index 782bb20d..3e6b375a 100644
  static void
  enroll_ssm_done (FpiSsm   *ssm,
                   FpDevice *dev,
-@@ -1471,22 +1558,21 @@ enroll_ssm_done (FpiSsm   *ssm,
+@@ -1462,22 +1549,21 @@ enroll_ssm_done (FpiSsm   *ssm,
  
    if (error)
      {
@@ -428,7 +428,7 @@ index 782bb20d..3e6b375a 100644
        return;
      }
  
-@@ -1588,6 +1674,9 @@ validity_enroll (FpDevice *device)
+@@ -1579,6 +1665,9 @@ validity_enroll (FpDevice *device)
        self->enroll_reported = 0;         /* and the reported progress */
      }
  
@@ -439,7 +439,7 @@ index 782bb20d..3e6b375a 100644
    fpi_ssm_start (ssm, enroll_ssm_done);
  }
 diff --git a/libfprint/drivers/validity/validity_fwext.c b/libfprint/drivers/validity/validity_fwext.c
-index 6f1d7cff..43fc8f5d 100644
+index 1a0ffaf..da224db 100644
 --- a/libfprint/drivers/validity/validity_fwext.c
 +++ b/libfprint/drivers/validity/validity_fwext.c
 @@ -624,6 +624,13 @@ validity_fwext_upload_run_state (FpiSsm   *ssm,
@@ -457,7 +457,7 @@ index 6f1d7cff..43fc8f5d 100644
          guint8 cmd[10];
          gsize cmd_len;
 diff --git a/libfprint/drivers/validity/validity_pair.c b/libfprint/drivers/validity/validity_pair.c
-index 7cd6be7f..5b8934b9 100644
+index 7cd6be7..5b8934b 100644
 --- a/libfprint/drivers/validity/validity_pair.c
 +++ b/libfprint/drivers/validity/validity_pair.c
 @@ -772,6 +772,17 @@ pair_apply_decision (FpiSsm            *ssm,
@@ -496,7 +496,7 @@ index 7cd6be7f..5b8934b9 100644
    reset_data = validity_data_get_bytes (&self->device_data,
                                          VALIDITY_DATA_RESET, &reset_len);
 diff --git a/libfprint/drivers/validity/validity_tls.c b/libfprint/drivers/validity/validity_tls.c
-index f0b56091..f0754430 100644
+index 1f0c73e..e3af391 100644
 --- a/libfprint/drivers/validity/validity_tls.c
 +++ b/libfprint/drivers/validity/validity_tls.c
 @@ -217,6 +217,17 @@ validity_tls_derive_psk_from_files (ValidityTlsState *tls,
@@ -518,10 +518,10 @@ index f0b56091..f0754430 100644
     * for both if either read fails; do the same so that both derive the
     * same key on the same machine. */
 diff --git a/libfprint/drivers/validity/validity_verify.c b/libfprint/drivers/validity/validity_verify.c
-index 157556a2..ceeb533e 100644
+index f013258..55d8f77 100644
 --- a/libfprint/drivers/validity/validity_verify.c
 +++ b/libfprint/drivers/validity/validity_verify.c
-@@ -856,6 +856,103 @@ verify_reconnect_done (FpiDeviceValidity *self,
+@@ -967,6 +967,103 @@ verify_reconnect_done (FpiDeviceValidity *self,
                                  fpi_device_error_new (FP_DEVICE_ERROR_REMOVED));
  }
  
@@ -625,7 +625,7 @@ index 157556a2..ceeb533e 100644
  static void
  verify_ssm_done (FpiSsm   *ssm,
                   FpDevice *dev,
-@@ -865,22 +962,23 @@ verify_ssm_done (FpiSsm   *ssm,
+@@ -976,22 +1073,23 @@ verify_ssm_done (FpiSsm   *ssm,
  
    if (error)
      {
@@ -661,7 +661,7 @@ index 157556a2..ceeb533e 100644
        return;
      }
  
-@@ -1046,6 +1144,8 @@ validity_verify (FpDevice *device)
+@@ -1157,6 +1255,8 @@ validity_verify (FpDevice *device)
      }
  
    self->identify_mode = FALSE;
@@ -670,7 +670,7 @@ index 157556a2..ceeb533e 100644
    if (self->recovery_redispatch)
      self->recovery_redispatch = FALSE;   /* internal retry -- keep the budget */
    else
-@@ -1070,6 +1170,8 @@ validity_identify (FpDevice *device)
+@@ -1181,6 +1281,8 @@ validity_identify (FpDevice *device)
      }
  
    self->identify_mode = TRUE;
@@ -679,7 +679,7 @@ index 157556a2..ceeb533e 100644
    if (self->recovery_redispatch)
      self->recovery_redispatch = FALSE;
    else
-@@ -1729,7 +1831,7 @@ delete_ssm_done (FpiSsm   *ssm,
+@@ -1932,7 +2034,7 @@ delete_ssm_done (FpiSsm   *ssm,
     * never compacts, so the flash stays occupied. When we just deleted the last
     * print, erase the partition to reclaim it (same erase as clear_storage) so
     * the user-facing "remove all prints" flow actually frees space. */
@@ -688,7 +688,7 @@ index 157556a2..ceeb533e 100644
      {
        FpiSsm *erase;
  
-@@ -1793,6 +1895,13 @@ clear_run_state (FpiSsm   *ssm,
+@@ -1996,6 +2098,13 @@ clear_run_state (FpiSsm   *ssm,
    switch (fpi_ssm_get_cur_state (ssm))
      {
      case CLEAR_DB_WRITE_ENABLE:
@@ -702,7 +702,7 @@ index 157556a2..ceeb533e 100644
        {
          gsize blob_len;
          const guint8 *blob = validity_db_get_write_enable_blob (self, &blob_len);
-@@ -1880,6 +1989,15 @@ validity_clear_storage (FpDevice *device)
+@@ -2083,6 +2192,15 @@ validity_clear_storage (FpDevice *device)
        return;
      }
  
@@ -719,10 +719,10 @@ index 157556a2..ceeb533e 100644
    fpi_ssm_start (ssm, clear_ssm_done);
  }
 diff --git a/tests/test-validity.c b/tests/test-validity.c
-index 169690c8..7abf9576 100644
+index 892fdb4..e2643b2 100644
 --- a/tests/test-validity.c
 +++ b/tests/test-validity.c
-@@ -6773,6 +6773,20 @@ test_data_load_device_corrupt (void)
+@@ -7195,6 +7195,20 @@ test_data_load_device_corrupt (void)
   * Main
   * ================================================================ */
  
@@ -743,7 +743,7 @@ index 169690c8..7abf9576 100644
  int
  main (int argc, char *argv[])
  {
-@@ -7245,5 +7259,8 @@ main (int argc, char *argv[])
+@@ -7677,5 +7691,8 @@ main (int argc, char *argv[])
                     test_data_load_device_corrupt);
  
  

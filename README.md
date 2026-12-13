@@ -59,6 +59,8 @@ Instead of maintaining a forked `libfprint.spec`, `scripts/patch-spec.py` patche
 
 GitHub Actions also runs a weekly build against `fedora:latest` and `fedora:rawhide` to catch breakage early.
 
+I'll try to maintain it (solving merge conflicts if present) as long as I can, since I am using it myself. But if it stops working or updating, feel free to fork it. Tried to make repo low maintenance with it's CI
+
 ## Rollback
 
 ```bash

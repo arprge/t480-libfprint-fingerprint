@@ -21,7 +21,7 @@ jobs:
       - name: Install tooling
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            curl git dnf5-plugins rpm-build tar xz
+            curl git dnf5-plugins rpm-build rpmdevtools python3 findutils tar xz gh
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -44,7 +44,14 @@ jobs:
         if: steps.diff.outputs.changed == 'true'
         run: ./scripts/update-patches.sh --check
 
+      - name: Build and test patched Fedora RPM
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          ./scripts/build-rpm.sh --install-deps --srpm-only
+          rpmbuild -bb --define "_topdir $PWD/rpmbuild" "$PWD/rpmbuild/SPECS/libfprint.spec"
+
       - name: Open or update pull request
+        id: pr
         if: steps.diff.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
@@ -57,4 +64,11 @@ jobs:
             - [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626)
             - [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint)
 
-            `./scripts/update-patches.sh --check` verified both patches apply cleanly to Fedora's current `libfprint` SRPM.
+            `./scripts/update-patches.sh --check` and `rpmbuild -bb` (including `meson test`) passed on Fedora's current `libfprint` SRPM.
+
+      - name: Auto-merge verified sync PR
+        if: steps.diff.outputs.changed == 'true' && steps.pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr merge "${{ steps.pr.outputs.pull-request-number }}" --squash --delete-branch

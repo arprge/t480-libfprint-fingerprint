@@ -6,9 +6,19 @@ set -euo pipefail
 #
 # Usage: sudo ./tools/clear-db.sh [username]
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-TARGET_USER="${1:-${SUDO_USER:-$USER}}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+TARGET_USER="${1:-${SUDO_USER:-${USER:-$(id -un)}}}"
 BIN="$SCRIPT_DIR/clean-chip-prints"
+
+if (( EUID != 0 )); then
+    echo "Error: run as root (e.g. sudo ${0} [username])." >&2
+    exit 1
+fi
+
+if [[ "$TARGET_USER" == */* || "$TARGET_USER" == ".." || "$TARGET_USER" == "." ]]; then
+    echo "Error: invalid username: $TARGET_USER" >&2
+    exit 1
+fi
 
 if [[ ! -x "$BIN" ]]; then
     if ! pkg-config --exists libfprint-2 2>/dev/null; then
@@ -16,9 +26,8 @@ if [[ ! -x "$BIN" ]]; then
         exit 1
     fi
     echo "==> Compiling clean-chip-prints..."
-    # shellcheck disable=SC2046
-    cc -O2 -Wall -Wextra "$SCRIPT_DIR/clean-chip-prints.c" \
-        $(pkg-config --cflags --libs libfprint-2) -o "$BIN"
+    read -r -a pkg_flags <<< "$(pkg-config --cflags --libs libfprint-2)"
+    cc -O2 -Wall -Wextra "$SCRIPT_DIR/clean-chip-prints.c" "${pkg_flags[@]}" -o "$BIN"
 fi
 
 echo "==> Stopping fprintd..."

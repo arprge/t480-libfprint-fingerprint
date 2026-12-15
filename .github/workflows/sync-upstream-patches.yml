@@ -52,6 +52,7 @@ jobs:
         run: |
           ./scripts/build-rpm.sh --install-deps --srpm-only
           rpmbuild -bb --define "_topdir $PWD/rpmbuild" "$PWD/rpmbuild/SPECS/libfprint.spec"
+          rm -rf "$PWD/rpmbuild"
 
       - name: Open or update pull request
         id: pr

@@ -81,6 +81,10 @@ find_newest_file() {
 fetch_patches() {
     local base=""
     local mr626_head=""
+    local t480_tmp=""
+    local t480_sha=""
+    local recorded_sha=""
+    local t480_sha_file="$ROOT_DIR/patches/.upstream-t480.sha256"
 
     WORK_DIR="$(mktemp -d)"
     trap cleanup EXIT
@@ -98,8 +102,21 @@ fetch_patches() {
         > "$ROOT_DIR/patches/0001-libfprint-mr626-validity.patch"
     echo "    MR !626 head: ${mr626_head} (base: ${base:0:8})"
 
-    echo "==> Fetching handyman0/t480-fingerprint patch..."
-    curl -fsSL "$T480_URL" -o "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch"
+    echo "==> Checking handyman0/t480-fingerprint patch..."
+    t480_tmp="$WORK_DIR/t480.patch"
+    curl -fsSL "$T480_URL" -o "$t480_tmp"
+    t480_sha="$(sha256sum "$t480_tmp" | awk '{print $1}')"
+    if [[ -f "$t480_sha_file" ]]; then
+        recorded_sha="$(tr -d '[:space:]' < "$t480_sha_file")"
+    fi
+
+    if [[ "$t480_sha" == "$recorded_sha" && -f "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch" ]]; then
+        echo "    Upstream T480 patch unchanged (${t480_sha:0:12}); keeping local rebased 0002 patch."
+    else
+        cp "$t480_tmp" "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch"
+        printf '%s\n' "$t480_sha" > "$t480_sha_file"
+        echo "    Updated 0002 patch from upstream (${t480_sha:0:12})."
+    fi
     echo "==> Updated patches/. Run '${0##*/} --check' to verify clean apply."
 }
 

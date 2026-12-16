@@ -2,6 +2,8 @@
 
 None of the files in `/usr/share/libfprint/validity/` are stored in this repo, and none of them contain user keys or fingerprint templates. They are the factory Synaptics protocol constants and Lenovo firmware extension required by `libfprint` MR !626's `validity` driver, generated locally on your machine.
 
+On **AerynOS**, because `moss` atomically swaps `/usr` on every transaction, `install.sh` extracts and verifies the blobs in a temporary directory and packages them into a local `libfprint-validity-data` `.stone` package so `/usr/share/libfprint/validity/` stays managed by `moss` and survives system updates without leaving duplicate blob copies on disk.
+
 ## Where they come from
 
 1. **11 `.bin` files** — extracted as plain text (never imported or executed) from [`uunicorn/python-validity`](https://github.com/uunicorn/python-validity):
@@ -10,7 +12,7 @@ None of the files in `/usr/share/libfprint/validity/` are stored in this repo, a
    - `06cb_009a/{init,init_clean_slate,reset,db_write_enable}.bin`: Sensor init/reset command sequences for `06cb:009a` from `blobs_9a.py`.
    - Each `.bin` file has a 32-byte `HMAC-SHA256` trailer (key `"libfprint-validity-data-integrit"`) required by MR !626 for corruption detection.
 
-2. **`6_07f_lenovo_mis_qm.xpfwext`** — extracted via `innoextract` from Lenovo's official Windows driver installer [`nz3gf07w.exe`](https://download.lenovo.com/pccbbs/mobiles/nz3gf07w.exe) (SHA-512 verified before extraction, SHA-256 verified after).
+2. **`6_07f_lenovo_mis_qm.xpfwext`** — extracted from Lenovo's official Windows driver installer [`nz3gf07w.exe`](https://download.lenovo.com/pccbbs/mobiles/nz3gf07w.exe) (SHA-512 verified before extraction, SHA-256 verified after). Uses `innoextract` when installed, or the built-in pure-Python Inno Setup extractor fallback when `innoextract` is unavailable (e.g. on AerynOS).
 
 ### Verify installed blobs
 
@@ -38,6 +40,7 @@ bee4814c74c5f1effe5dc26772c7531dbb1a14c70647cb8a14c8233a1cd0a72a  fw_pubkey_x.bi
 9bccbf4b561a4c3dda02a4dfd93c8fc5d12bcc46899b3b9ddd2d71a446941965  tls_password.bin
 EOF
 ```
+
 ## Or install blobs manually
 
 ### Extract manually from a local `python-validity` clone

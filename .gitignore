@@ -2,9 +2,12 @@
 *.xpfwext
 *.bin
 *.rpm
+*.stone
+stone.index
 *.tar.gz
 *.tar.xz
 rpmbuild/
+stonebuild/
 validity-data/
 backup-validity/
 tools/clean-chip-prints

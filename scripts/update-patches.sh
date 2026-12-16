@@ -1,7 +1,7 @@
 #!/usr/bin/bash
 set -euo pipefail
 
-# Refresh or verify upstream patches against Fedora's current libfprint source.
+# Refresh or verify upstream patches against Fedora, AerynOS, or upstream libfprint source.
 # Upstream sources:
 #   1. libfprint MR !626: https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626
 #   2. handyman0/t480-fingerprint: https://github.com/handyman0/t480-fingerprint
@@ -11,6 +11,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly LIBFPRINT_GIT_URL="https://gitlab.freedesktop.org/libfprint/libfprint.git"
 readonly MR626_REF="refs/merge-requests/626/head"
 readonly T480_URL="https://raw.githubusercontent.com/handyman0/t480-fingerprint/main/patches/libfprint-mr626-validity-t480.patch"
+readonly AERYNOS_RECIPE_URL="${AERYNOS_RECIPE_URL:-https://raw.githubusercontent.com/aerynOS/recipes/main/l/libfprint/stone.yaml}"
 readonly -a PATCHES=(
     "0001-libfprint-mr626-validity.patch"
     "0002-libfprint-mr626-validity-t480.patch"
@@ -18,14 +19,16 @@ readonly -a PATCHES=(
 )
 
 ACTION="check"
+TARGET="auto"
 WORK_DIR=""
 
 usage() {
     cat <<EOF
-Usage: ${0##*/} [--check | --fetch]
+Usage: ${0##*/} [--check | --fetch] [--target auto|fedora|aerynos|upstream]
 
-  --check   Download current Fedora libfprint SRPM and dry-run apply all patches (default)
-  --fetch   Download latest upstream MR !626 (with binary patches) and T480 patch into patches/
+  --check             Verify all patches apply cleanly (default)
+  --fetch             Download latest upstream MR !626 (with binary patches) and T480 patch into patches/
+  --target TARGET     Source target for --check: auto (default), fedora, aerynos, or upstream
 EOF
 }
 
@@ -34,6 +37,20 @@ parse_args() {
         case "$1" in
             --check)   ACTION="check"; shift ;;
             --fetch)   ACTION="fetch"; shift ;;
+            --target)
+                if [[ $# -lt 2 ]]; then
+                    echo "Error: --target requires a value (auto, fedora, aerynos, or upstream)." >&2
+                    exit 1
+                fi
+                case "$2" in
+                    auto|fedora|aerynos|upstream) TARGET="$2" ;;
+                    *)
+                        echo "Error: invalid --target '$2' (expected auto, fedora, aerynos, or upstream)." >&2
+                        exit 1
+                        ;;
+                esac
+                shift 2
+                ;;
             -h|--help) usage; exit 0 ;;
             *)
                 echo "Unknown option: $1" >&2
@@ -104,7 +121,7 @@ fetch_patches() {
 
     echo "==> Checking handyman0/t480-fingerprint patch..."
     t480_tmp="$WORK_DIR/t480.patch"
-    curl -fsSL "$T480_URL" -o "$t480_tmp"
+    curl --proto '=https' --tlsv1.2 -fsSL "$T480_URL" -o "$t480_tmp"
     t480_sha="$(sha256sum "$t480_tmp" | awk '{print $1}')"
     if [[ -f "$t480_sha_file" ]]; then
         recorded_sha="$(tr -d '[:space:]' < "$t480_sha_file")"
@@ -120,14 +137,62 @@ fetch_patches() {
     echo "==> Updated patches/. Run '${0##*/} --check' to verify clean apply."
 }
 
-check_patches() {
-    local dnf_bin=""
-    local srpm=""
-    local tarball=""
+check_tarball_patches() {
+    local tarball="$1"
+    local label="$2"
+    local quiet="${3:-0}"
+    local src_dir=""
     local patch=""
     local patch_path=""
     local i=0
     local last_idx=$(( ${#PATCHES[@]} - 1 ))
+
+    src_dir="$(mktemp -d "$WORK_DIR/src.XXXXXX")"
+    if (( ! quiet )); then
+        echo "==> Extracting ${tarball##*/}..."
+    fi
+    tar -xf "$tarball" -C "$src_dir" --strip-components=1
+
+    (
+        cd "$src_dir"
+        git init -q
+        git add -A
+        git -c user.name="patch-check" -c user.email="patch-check@localhost" commit -q -m "base"
+
+        for i in "${!PATCHES[@]}"; do
+            patch="${PATCHES[$i]}"
+            patch_path="$ROOT_DIR/patches/$patch"
+            if (( ! quiet )); then
+                echo "==> Checking ${patch}..."
+            fi
+            if (( quiet )); then
+                git apply --check "$patch_path" >/dev/null 2>&1 || exit 1
+            else
+                git apply --check "$patch_path"
+            fi
+            if (( i < last_idx )); then
+                git apply "$patch_path"
+            fi
+            if (( ! quiet )); then
+                echo "    OK"
+            fi
+        done
+    ) || {
+        rm -rf "$src_dir"
+        return 1
+    }
+
+    rm -rf "$src_dir"
+    if (( ! quiet )); then
+        echo "==> All patches apply cleanly to ${label}!"
+    fi
+    return 0
+}
+
+check_patches_fedora() {
+    local dnf_bin=""
+    local srpm=""
+    local tarball=""
 
     dnf_bin="$(command -v dnf5 || command -v dnf || true)"
     if [[ -z "$dnf_bin" ]]; then
@@ -138,7 +203,7 @@ check_patches() {
     WORK_DIR="$(mktemp -d)"
     trap cleanup EXIT
 
-    mkdir -p "$WORK_DIR/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+    mkdir -p "$WORK_DIR/rpmbuild"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
     echo "==> Downloading current Fedora libfprint SRPM..."
     "$dnf_bin" download --source --destdir "$WORK_DIR/rpmbuild/SRPMS" libfprint >/dev/null
 
@@ -155,27 +220,131 @@ check_patches() {
         exit 1
     fi
 
-    echo "==> Extracting ${tarball##*/}..."
-    mkdir -p "$WORK_DIR/src"
-    tar -xf "$tarball" -C "$WORK_DIR/src" --strip-components=1
+    check_tarball_patches "$tarball" "${srpm##*/}"
+}
 
-    cd "$WORK_DIR/src"
-    git init -q
-    git add -A
-    git -c user.name="patch-check" -c user.email="patch-check@localhost" commit -q -m "base"
+check_patches_upstream() {
+    local tag=""
+    local tarball=""
+    local url=""
 
-    for i in "${!PATCHES[@]}"; do
-        patch="${PATCHES[$i]}"
-        patch_path="$ROOT_DIR/patches/$patch"
-        echo "==> Checking ${patch}..."
-        git apply --check "$patch_path"
-        if (( i < last_idx )); then
-            git apply "$patch_path"
-        fi
-        echo "    OK"
-    done
+    if [[ -z "$WORK_DIR" || ! -d "$WORK_DIR" ]]; then
+        WORK_DIR="$(mktemp -d)"
+        trap cleanup EXIT
+    fi
 
-    echo "==> All patches apply cleanly to ${srpm##*/}!"
+    echo "==> Querying latest upstream libfprint v1.* release tag..."
+    tag="$(
+        git ls-remote --tags --refs --sort=-v:refname "$LIBFPRINT_GIT_URL" 'v1.*' \
+            | awk '{sub("refs/tags/", "", $2); print $2}' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | head -n 1
+    )"
+    if [[ -z "$tag" ]]; then
+        echo "Error: could not resolve latest upstream libfprint v1.* tag." >&2
+        exit 1
+    fi
+
+    url="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/${tag}/libfprint-${tag}.tar.gz"
+    tarball="$WORK_DIR/libfprint-${tag}.tar.gz"
+    echo "==> Downloading upstream libfprint ${tag}..."
+    curl --proto '=https' --tlsv1.2 -fsSL "$url" -o "$tarball"
+
+    check_tarball_patches "$tarball" "upstream libfprint ${tag}"
+}
+
+check_patches_aerynos() {
+    local recipe=""
+    local version=""
+    local url=""
+    local sha256=""
+    local tarball=""
+
+    WORK_DIR="$(mktemp -d)"
+    trap cleanup EXIT
+
+    recipe="$WORK_DIR/stone.yaml"
+    echo "==> Fetching current AerynOS libfprint stone.yaml..."
+    curl --proto '=https' --tlsv1.2 -fsSL "$AERYNOS_RECIPE_URL" -o "$recipe"
+
+    {
+        read -r version
+        read -r url
+        read -r sha256
+    } < <(python3 - "$recipe" <<'PY'
+import re, sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+m = re.search(r"^version\s*:\s*(.+)$", text, re.MULTILINE)
+if not m:
+    raise SystemExit("Missing version in stone.yaml")
+ver = m.group(1).strip().strip('"').strip("'")
+
+in_upstreams = False
+url = ""
+sha256 = ""
+for line in text.splitlines():
+    if re.match(r"^[A-Za-z_][A-Za-z0-9_]*\s*:", line):
+        in_upstreams = line.startswith("upstreams")
+        continue
+    if not in_upstreams:
+        continue
+    s = line.strip()
+    if not s or s.startswith("#"):
+        continue
+    if s.startswith("- "):
+        item = s[2:].strip()
+        m1 = re.match(r"^(https?://\S+)\s*:\s*([0-9a-fA-F]{64})\s*$", item)
+        if m1:
+            url, sha256 = m1.group(1), m1.group(2)
+            break
+        m2 = re.match(r"^(https?://\S+?)\s*:?\s*$", item)
+        if m2:
+            url = m2.group(1)
+            continue
+    if url and not sha256:
+        m3 = re.match(r"^hash\s*:\s*([0-9a-fA-F]{64})\b", s)
+        if m3:
+            sha256 = m3.group(1)
+            break
+
+if not url or not sha256:
+    raise SystemExit("Missing upstream tarball URL/SHA-256 in stone.yaml")
+
+print(ver)
+print(url)
+print(sha256)
+PY
+)
+
+    tarball="$WORK_DIR/libfprint-aerynos-${version}.tar.gz"
+    echo "==> Downloading AerynOS libfprint ${version} tarball..."
+    curl --proto '=https' --tlsv1.2 -fsSL "$url" -o "$tarball"
+    printf '%s  %s\n' "$sha256" "$tarball" | sha256sum -c - >/dev/null
+
+    if check_tarball_patches "$tarball" "AerynOS libfprint ${version}" 1; then
+        echo "==> All patches apply cleanly to AerynOS libfprint ${version}!"
+    else
+        echo "==> Note: AerynOS recipe ships libfprint ${version}, which lags behind MR !626."
+        echo "    (build-stone.sh automatically resolves a compatible upstream release.)"
+        check_patches_upstream
+    fi
+}
+
+check_patches() {
+    case "$TARGET" in
+        fedora)   check_patches_fedora ;;
+        aerynos)  check_patches_aerynos ;;
+        upstream) check_patches_upstream ;;
+        auto)
+            if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
+                check_patches_fedora
+            else
+                check_patches_aerynos
+            fi
+            ;;
+    esac
 }
 
 main() {

@@ -1,11 +1,12 @@
 #!/usr/bin/bash
 set -euo pipefail
 
-# Install patched libfprint RPM + native fprintd + S3 suspend/resume fixes on Fedora.
+# Install patched libfprint + native fprintd + S3 suspend/resume fixes on Fedora or AerynOS.
 # Run as a normal user (uses sudo for privileged steps) or as root.
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 TOPDIR="${RPMBUILD_TOPDIR:-$ROOT_DIR/rpmbuild}"
+STONE_TOPDIR="${STONEBUILD_TOPDIR:-$ROOT_DIR/stonebuild}"
 
 readonly VALIDITY_DATA_DIR="/usr/share/libfprint/validity"
 readonly USB_VENDOR="06cb"
@@ -13,8 +14,20 @@ readonly USB_PRODUCT="009a"
 readonly RUNTIME_DROPIN_DIR="/run/systemd/system/fprintd.service.d"
 readonly RUNTIME_DROPIN="${RUNTIME_DROPIN_DIR}/99-allow-flash-writes.conf"
 
+# AerynOS paths & identifiers
+readonly AERYNOS_STATE_DIR="/var/lib/t480-libfprint"
+readonly AERYNOS_REPO_DIR="${AERYNOS_STATE_DIR}/repo"
+readonly AERYNOS_REPO_NAME="t480-libfprint"
+readonly AERYNOS_REPO_PRIORITY="100"
+readonly PAM_MANAGED_MARKER="# Managed by t480-libfprint-fingerprint"
+readonly AERYNOS_RESUME_UNIT="/etc/systemd/system/fprintd-resume-reset.service"
+
+# shellcheck source=scripts/lib-aerynos.sh
+source "$ROOT_DIR/scripts/lib-aerynos.sh"
+
 # CLI option defaults
 SKIP_BUILD=0
+KEEP_BUILD=0
 SKIP_VERSIONLOCK=0
 SKIP_DATA=0
 SKIP_WAKE_FIXES=0
@@ -25,11 +38,15 @@ DRY_RUN=0
 ASSUME_YES=0
 
 # Runtime state
+DISTRO=""
 DNF=""
 DNF_IS_DNF5=0
 FEDORA_VER="?"
+AERYNOS_VER="?"
+HAS_SYSTEM_MODEL=0
 CUR_LIBFPRINT="not installed"
 DATA_READY=0
+DATA_PKG_READY=0
 PAM_READY=0
 STEP=0
 TOTAL_STEPS=0
@@ -74,14 +91,17 @@ usage() {
     cat <<EOF
 Usage: ${0##*/} [OPTIONS]
 
+Supports Fedora (RPM/dnf) and AerynOS (.stone/moss).
+
 Options:
-  --install-deps      Install RPM build dependencies + innoextract before building
-  --skip-build        Skip building RPMs (use already-built RPMs in rpmbuild/RPMS/)
-  --skip-data         Skip downloading/extracting ${VALIDITY_DATA_DIR}/ blobs
+  --install-deps      Install build dependencies before building (Fedora: dnf builddep; AerynOS: boulder/curl/git/python3)
+  --skip-build        Skip building packages (use already-built RPMs in rpmbuild/RPMS/ or .stones in stonebuild/out/)
+  --keep-build        Keep local rpmbuild/ or stonebuild/ directory after installation
+  --skip-data         Skip extracting/installing ${VALIDITY_DATA_DIR}/ blobs
   --no-wake-fixes     Skip installing S3 suspend/resume udev & systemd hooks
-  --wake-fixes-only   Only install/update S3 wake fixes (skip RPM build/install & data)
+  --wake-fixes-only   Only install/update S3 wake fixes (skip package build/install & data)
   --init-sensor       Allow one-time flash write/pairing for a fresh, uninitialized sensor
-  --no-versionlock    Do not pin libfprint with dnf versionlock
+  --no-versionlock    Do not pin libfprint with dnf versionlock (Fedora only)
   --dry-run           Print planned system changes and exit without modifying anything
   -y, --yes           Skip interactive confirmation prompt
   -h, --help          Show this help message
@@ -92,6 +112,7 @@ parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --skip-build)      SKIP_BUILD=1; shift ;;
+            --keep-build)      KEEP_BUILD=1; shift ;;
             --install-deps)    INSTALL_DEPS=1; shift ;;
             --skip-data)       SKIP_DATA=1; shift ;;
             --no-wake-fixes)   SKIP_WAKE_FIXES=1; shift ;;
@@ -121,60 +142,127 @@ validate_args() {
     fi
 }
 
-run_root() {
-    if (( EUID == 0 )); then
-        "$@"
-    else
-        sudo -- "$@"
+detect_distro() {
+    local os_file="${T480_OS_RELEASE:-}"
+    local os_id=""
+    local os_id_like=""
+    local ver_id=""
+
+    if [[ -z "$os_file" ]]; then
+        if [[ -f /etc/os-release ]]; then
+            os_file="/etc/os-release"
+        elif [[ -f /usr/lib/os-release ]]; then
+            os_file="/usr/lib/os-release"
+        fi
     fi
+
+    if [[ -n "$os_file" && -f "$os_file" ]]; then
+        os_id="$(parse_os_release_field "$os_file" "ID" | tr '[:upper:]' '[:lower:]')"
+        os_id_like="$(parse_os_release_field "$os_file" "ID_LIKE" | tr '[:upper:]' '[:lower:]')"
+        ver_id="$(parse_os_release_field "$os_file" "VERSION_ID")"
+    fi
+
+    if [[ "$os_id" == "aerynos" || "$os_id" == "serpentos" || " $os_id_like " == *" aerynos "* || " $os_id_like " == *" serpentos "* ]]; then
+        DISTRO="aerynos"
+        [[ -n "$ver_id" ]] && AERYNOS_VER="$ver_id"
+        return 0
+    fi
+
+    if [[ "$os_id" == "fedora" || " $os_id_like " == *" fedora "* ]]; then
+        DISTRO="fedora"
+        [[ -n "$ver_id" ]] && FEDORA_VER="$ver_id"
+        return 0
+    fi
+
+    if [[ -z "${T480_OS_RELEASE:-}" ]]; then
+        if command -v moss >/dev/null 2>&1 && [[ -f /usr/lib/os-info/os/AerynOS.json ]]; then
+            DISTRO="aerynos"
+            return 0
+        fi
+        if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
+            DISTRO="fedora"
+            return 0
+        fi
+    fi
+
+    ui_err "Unsupported distribution (detected ID='${os_id:-unknown}'). Supported: Fedora and AerynOS."
+    exit 1
 }
 
 require_runtime_tools() {
-    DNF="$(command -v dnf5 || command -v dnf || true)"
-    if [[ -z "$DNF" ]]; then
-        ui_err "Neither dnf5 nor dnf was found. This installer targets Fedora."
-        exit 1
-    fi
-    if [[ "${DNF##*/}" == "dnf5" ]]; then
-        DNF_IS_DNF5=1
-    fi
-
     if (( EUID != 0 )) && ! command -v sudo >/dev/null 2>&1; then
         ui_err "sudo is required when not running as root."
         exit 1
     fi
+
+    if [[ "$DISTRO" == "fedora" ]]; then
+        DNF="$(command -v dnf5 || command -v dnf || true)"
+        if [[ -z "$DNF" ]]; then
+            ui_err "Neither dnf5 nor dnf was found. This path targets Fedora."
+            exit 1
+        fi
+        if [[ "${DNF##*/}" == "dnf5" ]]; then
+            DNF_IS_DNF5=1
+        fi
+    else
+        if ! command -v moss >/dev/null 2>&1; then
+            ui_err "moss was not found. This path targets AerynOS."
+            exit 1
+        fi
+    fi
 }
 
 pam_fingerprint_enabled() {
-    local out=""
-    command -v authselect >/dev/null 2>&1 || return 1
-    out="$(authselect current 2>/dev/null || true)"
-    [[ "$out" == *"with-fingerprint"* ]]
+    if [[ "$DISTRO" == "fedora" ]]; then
+        local out=""
+        command -v authselect >/dev/null 2>&1 || return 1
+        out="$(authselect current 2>/dev/null || true)"
+        [[ "$out" == *"with-fingerprint"* ]]
+        return $?
+    fi
+
+    [[ -f /etc/pam.d/sudo ]] && grep -q "pam_fprintd\.so" /etc/pam.d/sudo
 }
 
 validity_data_ready() {
+    local target_dir="${1:-$VALIDITY_DATA_DIR}"
     if command -v python3 >/dev/null 2>&1 && [[ -f "$ROOT_DIR/scripts/extract-validity-data.py" ]]; then
-        python3 "$ROOT_DIR/scripts/extract-validity-data.py" --verify >/dev/null 2>&1
+        python3 "$ROOT_DIR/scripts/extract-validity-data.py" --verify --output "$target_dir" >/dev/null 2>&1
         return $?
     fi
-    [[ -f "$VALIDITY_DATA_DIR/06cb_009a/init.bin" && -f "$VALIDITY_DATA_DIR/6_07f_lenovo_mis_qm.xpfwext" ]]
+    [[ -f "$target_dir/06cb_009a/init.bin" && -f "$target_dir/6_07f_lenovo_mis_qm.xpfwext" ]]
 }
 
 preflight_check() {
-    local raw_ver=""
-    raw_ver="$(rpm -E %fedora 2>/dev/null || true)"
-    if [[ "$raw_ver" =~ ^[0-9]+$ ]]; then
-        FEDORA_VER="$raw_ver"
-    else
-        FEDORA_VER="?"
-    fi
+    detect_distro
 
-    CUR_LIBFPRINT="$(rpm -q libfprint 2>/dev/null || printf '%s' "not installed")"
-
-    if validity_data_ready; then
-        DATA_READY=1
+    if [[ "$DISTRO" == "fedora" ]]; then
+        local raw_ver=""
+        if command -v rpm >/dev/null 2>&1; then
+            raw_ver="$(rpm -E %fedora 2>/dev/null || true)"
+            if [[ "$raw_ver" =~ ^[0-9]+$ ]]; then
+                FEDORA_VER="$raw_ver"
+            fi
+            CUR_LIBFPRINT="$(rpm -q libfprint 2>/dev/null || printf '%s' "not installed")"
+        fi
+        if validity_data_ready "$VALIDITY_DATA_DIR"; then
+            DATA_READY=1
+        fi
     else
-        DATA_READY=0
+        local moss_pkg=""
+        moss_pkg="$(moss_installed_pkg libfprint)"
+        if [[ -n "$moss_pkg" ]]; then
+            CUR_LIBFPRINT="$moss_pkg"
+        fi
+        if [[ -f /etc/moss/system-model.kdl ]]; then
+            HAS_SYSTEM_MODEL=1
+        fi
+        if validity_data_ready "$VALIDITY_DATA_DIR"; then
+            DATA_READY=1
+            if compgen -G "$AERYNOS_REPO_DIR/libfprint-validity-data-*.stone" >/dev/null 2>&1; then
+                DATA_PKG_READY=1
+            fi
+        fi
     fi
 
     if pam_fingerprint_enabled; then
@@ -184,7 +272,7 @@ preflight_check() {
     fi
 }
 
-print_plan() {
+print_plan_fedora() {
     ui_header "t480-libfprint-fingerprint — Installer (Fedora ${FEDORA_VER})"
     printf "  %sTarget device:%s  Synaptics %s:%s (Metallica MIS)\n" \
         "${C_DIM}" "${C_RESET}" "$USB_VENDOR" "$USB_PRODUCT"
@@ -252,6 +340,88 @@ print_plan() {
     fi
 }
 
+print_plan_aerynos() {
+    ui_header "t480-libfprint-fingerprint — Installer (AerynOS ${AERYNOS_VER})"
+    printf "  %sTarget device:%s  Synaptics %s:%s (Metallica MIS)\n" \
+        "${C_DIM}" "${C_RESET}" "$USB_VENDOR" "$USB_PRODUCT"
+    printf "  %sCurrent pkg:%s    %s\n\n" "${C_DIM}" "${C_RESET}" "$CUR_LIBFPRINT"
+
+    if (( WAKE_FIXES_ONLY )); then
+        ui_plan "CLEAN"  "Remove any old or experimental udev/systemd wake overrides"
+        ui_plan "WRITE"  "Install the 3 suspend/resume fixes:"
+        ui_sub  "/etc/udev/rules.d/61-validity-no-persist.rules      (re-enumerate USB on wake)"
+        ui_sub  "/etc/systemd/system/fprintd-resume-reset.service    (clear stale fprintd on wake)"
+        ui_sub  "/etc/systemd/system/fprintd.service.d/10-wait-usb.conf (wait for sensor after wake)"
+        ui_plan "RELOAD" "Enable resume unit, reload systemd & udev, re-trigger ${USB_VENDOR}:${USB_PRODUCT}, restart fprintd"
+        return 0
+    fi
+
+    if (( ! SKIP_BUILD )); then
+        ui_plan "BUILD" "Fetch AerynOS's libfprint stone.yaml and build patched .stone package(s)"
+        ui_sub  "Adds Validity ${USB_VENDOR}:${USB_PRODUCT} driver (MR !626), T480 fixes, fast probe, and unit tests"
+        if (( INSTALL_DEPS )); then
+            ui_sub "Installs boulder, curl, git, and python3 via moss first"
+        fi
+    else
+        ui_plan "USE"   "Use already-built .stone package(s) from ${STONE_TOPDIR}/out/"
+    fi
+
+    if (( HAS_SYSTEM_MODEL )); then
+        ui_plan "REPO"  "Index local moss repo in ${AERYNOS_REPO_DIR}/"
+        ui_plan "MODEL" "/etc/moss/system-model.kdl detected — print KDL snippet for 'sudo moss sync -u'"
+    else
+        ui_plan "REPO"  "Index & register priority-${AERYNOS_REPO_PRIORITY} local moss repo (${AERYNOS_REPO_NAME}) in ${AERYNOS_REPO_DIR}/"
+        ui_plan "PKG"   "Install patched libfprint + stock fprintd & fprintd-pam and run 'moss sync'"
+    fi
+
+    if (( ! SKIP_WAKE_FIXES )); then
+        if (( ! SKIP_BUILD )); then
+            ui_plan "STONE" "Bundle S3 suspend/resume fixes inside the .stone package (owned by moss):"
+        else
+            ui_plan "WAKE"  "Ensure S3 suspend/resume fixes are active (via .stone or /etc/)"
+        fi
+        ui_sub  "/usr/lib/udev/rules.d/61-validity-no-persist.rules   (re-enumerate USB on wake)"
+        ui_sub  "/usr/lib/systemd/system-sleep/fprintd-reset         (clear stale fprintd on wake)"
+        ui_sub  "/usr/lib/systemd/system/fprintd.service.d/10-wait-usb.conf (wait for sensor after wake)"
+    else
+        ui_plan "SKIP"  "Skip S3 suspend/resume fixes (--no-wake-fixes)"
+    fi
+
+    if (( PAM_READY )); then
+        ui_plan "PAM"   "PAM fingerprint auth for sudo already configured (GDM/KDE ship fingerprint PAM natively)"
+    else
+        ui_plan "PAM"   "Configure stateless /etc/pam.d/sudo (& polkit-1) with pam_fprintd.so (GDM/KDE ship natively)"
+    fi
+
+    if (( SKIP_VERSIONLOCK )); then
+        ui_plan "NOTE"  "--no-versionlock ignored on AerynOS (priority-${AERYNOS_REPO_PRIORITY} local repo pins patched libfprint)"
+    fi
+
+    if (( SKIP_DATA )); then
+        ui_plan "SKIP"  "Skip Synaptics/Lenovo blob packaging (--skip-data)"
+    elif (( DATA_PKG_READY )); then
+        ui_plan "DATA"  "libfprint-validity-data already packaged and verified in ${VALIDITY_DATA_DIR}/"
+    else
+        ui_plan "DATA"  "Download, verify, and package blobs -> libfprint-validity-data .stone (survives moss swaps)"
+    fi
+
+    if (( HAS_SYSTEM_MODEL && INIT_SENSOR )); then
+        ui_plan "GATE"  "Defer --init-sensor until /etc/moss/system-model.kdl is synced"
+    elif (( INIT_SENSOR )); then
+        ui_plan "GATE"  "Temporarily allow sensor flash writes to pair a fresh reader, then re-lock"
+    else
+        ui_plan "GATE"  "Keep sensor flash writes locked (preserves your existing pairing)"
+    fi
+}
+
+print_plan() {
+    if [[ "$DISTRO" == "fedora" ]]; then
+        print_plan_fedora
+    else
+        print_plan_aerynos
+    fi
+}
+
 confirm_proceed() {
     if (( DRY_RUN )); then
         printf "\n%sDry run complete — no changes made.%s\n" "${C_GREEN}" "${C_RESET}"
@@ -292,6 +462,36 @@ find_main_rpm() {
     for candidate in "$rpm_dir"/libfprint-[0-9]*.rpm; do
         case "$candidate" in
             *-debug*|*-devel*|*-tests*) continue ;;
+        esac
+        if [[ -z "$newest" || "$candidate" -nt "$newest" ]]; then
+            newest="$candidate"
+        fi
+    done
+
+    if (( ! had_nullglob )); then
+        shopt -u nullglob
+    fi
+
+    [[ -n "$newest" ]] || return 1
+    printf '%s\n' "$newest"
+}
+
+find_main_stone() {
+    local stone_dir="$1"
+    local had_nullglob=0
+    local candidate=""
+    local newest=""
+
+    [[ -d "$stone_dir" ]] || return 1
+
+    if shopt -q nullglob; then
+        had_nullglob=1
+    fi
+    shopt -s nullglob
+
+    for candidate in "$stone_dir"/libfprint-[0-9]*.stone; do
+        case "${candidate##*/}" in
+            libfprint-validity-data-*|*-dbginfo-*|*-devel-*|*-docs-*) continue ;;
         esac
         if [[ -z "$newest" || "$candidate" -nt "$newest" ]]; then
             newest="$candidate"
@@ -359,6 +559,171 @@ step_install_packages() {
     ui_ok "Installed $new_nevra"
 }
 
+step_build_stone() {
+    local build_script="$ROOT_DIR/scripts/build-stone.sh"
+    local -a build_args=()
+
+    if [[ ! -f "$build_script" ]]; then
+        ui_err "Missing build script: $build_script"
+        exit 1
+    fi
+
+    STEP=$((STEP + 1))
+    ui_step "$STEP" "$TOTAL_STEPS" "Building patched libfprint .stone package(s)"
+    if (( INSTALL_DEPS )); then
+        build_args+=(--install-deps)
+    fi
+    if (( SKIP_WAKE_FIXES )); then
+        build_args+=(--no-wake-fixes)
+    fi
+    "$build_script" "${build_args[@]}"
+    ui_ok ".stone package(s) built successfully"
+}
+
+step_build_data_stone() {
+    local data_script="$ROOT_DIR/scripts/build-data-stone.sh"
+
+    STEP=$((STEP + 1))
+    ui_step "$STEP" "$TOTAL_STEPS" "Packaging verified validity runtime data (.stone)"
+
+    if (( SKIP_DATA )); then
+        ui_skip "Data packaging (--skip-data)"
+        return 0
+    fi
+
+    if (( DATA_PKG_READY )); then
+        ui_skip "libfprint-validity-data already packaged and verified"
+        return 0
+    fi
+
+    if [[ ! -f "$data_script" ]]; then
+        ui_err "Missing data packaging script: $data_script"
+        exit 1
+    fi
+
+    if (( INSTALL_DEPS )) && ! command -v boulder >/dev/null 2>&1; then
+        run_root moss -y pkg add boulder python3
+    fi
+
+    "$data_script" --output "$STONE_TOPDIR/data-out"
+    ui_ok "Built libfprint-validity-data .stone"
+}
+
+print_system_model_snippet() {
+    local include_data="$1"
+    printf "\n"
+    ui_warn "/etc/moss/system-model.kdl is active — imperative 'moss repo/pkg' changes are disabled."
+    cat <<EOF
+
+Add the following to /etc/moss/system-model.kdl, then run 'sudo moss sync -u':
+
+  repositories {
+      // ...your existing repositories...
+      ${AERYNOS_REPO_NAME} {
+          description "Local patched libfprint for ThinkPad T480 (${USB_VENDOR}:${USB_PRODUCT})"
+          uri "file://${AERYNOS_REPO_DIR}/stone.index"
+          priority ${AERYNOS_REPO_PRIORITY}
+      }
+  }
+
+  packages {
+      // ...your existing packages...
+      fprintd
+      fprintd-pam
+      libfprint
+EOF
+    if (( include_data )); then
+        printf '      libfprint-validity-data\n'
+    fi
+    printf '  }\n\n'
+}
+
+step_install_aerynos_packages() {
+    local main_stone=""
+    local data_stone=""
+    local had_nullglob=0
+    local f=""
+    local has_data_pkg=0
+    local -a staged_stones=()
+    local -a pkgs=(fprintd fprintd-pam libfprint)
+
+    main_stone="$(find_main_stone "$STONE_TOPDIR/out" || true)"
+    if [[ -z "$main_stone" || ! -f "$main_stone" ]]; then
+        ui_err "Could not find built libfprint .stone in $STONE_TOPDIR/out"
+        exit 1
+    fi
+
+    STEP=$((STEP + 1))
+    ui_step "$STEP" "$TOTAL_STEPS" "Indexing local moss repo & installing ${main_stone##*/}"
+
+    run_root mkdir -p "$AERYNOS_REPO_DIR"
+
+    if shopt -q nullglob; then
+        had_nullglob=1
+    fi
+    shopt -s nullglob
+
+    for f in "$AERYNOS_REPO_DIR"/libfprint-*.stone; do
+        case "${f##*/}" in
+            libfprint-validity-data-*) continue ;;
+        esac
+        run_root rm -f "$f"
+    done
+
+    for f in "$STONE_TOPDIR/out"/libfprint-*.stone; do
+        case "${f##*/}" in
+            *-dbginfo-*) continue ;;
+        esac
+        staged_stones+=("$f")
+    done
+    if (( ${#staged_stones[@]} > 0 )); then
+        run_root cp -f "${staged_stones[@]}" "$AERYNOS_REPO_DIR/"
+    fi
+
+    if (( ! SKIP_DATA )); then
+        for data_stone in "$STONE_TOPDIR/data-out"/libfprint-validity-data-*.stone; do
+            case "${data_stone##*/}" in
+                *-dbginfo-*) continue ;;
+            esac
+            run_root rm -f "$AERYNOS_REPO_DIR"/libfprint-validity-data-*.stone
+            run_root cp -f "$data_stone" "$AERYNOS_REPO_DIR/"
+            has_data_pkg=1
+            break
+        done
+        if (( ! has_data_pkg )); then
+            for data_stone in "$AERYNOS_REPO_DIR"/libfprint-validity-data-*.stone; do
+                has_data_pkg=1
+                break
+            done
+        fi
+    fi
+
+    if (( ! had_nullglob )); then
+        shopt -u nullglob
+    fi
+
+    run_root moss index -i "$AERYNOS_REPO_DIR"
+
+    if (( HAS_SYSTEM_MODEL )); then
+        print_system_model_snippet "$has_data_pkg"
+        ui_ok "Indexed ${AERYNOS_REPO_DIR}/stone.index"
+        return 0
+    fi
+
+    run_root moss repo remove "$AERYNOS_REPO_NAME" >/dev/null 2>&1 || true
+    run_root moss repo add "$AERYNOS_REPO_NAME" "file://${AERYNOS_REPO_DIR}/stone.index" \
+        -c "Local patched libfprint for ThinkPad T480 (${USB_VENDOR}:${USB_PRODUCT})" \
+        -p "$AERYNOS_REPO_PRIORITY"
+
+    if (( has_data_pkg )); then
+        pkgs+=(libfprint-validity-data)
+    fi
+
+    run_root moss -y pkg add "${pkgs[@]}"
+    run_root moss -y sync
+    ui_ok "Installed $(moss_installed_pkg libfprint || printf '%s' "${main_stone##*/}")"
+}
+
 step_wake_fixes() {
     STEP=$((STEP + 1))
     ui_step "$STEP" "$TOTAL_STEPS" "Applying S3 suspend/resume fixes"
@@ -376,15 +741,42 @@ step_wake_fixes() {
             /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
         run_root rmdir --ignore-fail-on-non-empty \
             /etc/systemd/system/fprintd.service.d 2>/dev/null || true
-        ui_ok "Wake fixes active via RPM (/usr/lib/); removed legacy /etc/ overrides"
+        if [[ -f "$AERYNOS_RESUME_UNIT" ]]; then
+            run_root systemctl disable fprintd-resume-reset.service 2>/dev/null || true
+            run_root rm -f "$AERYNOS_RESUME_UNIT"
+        fi
+        if [[ "$DISTRO" == "fedora" ]]; then
+            ui_ok "Wake fixes active via RPM (/usr/lib/); removed legacy /etc/ overrides"
+        else
+            ui_ok "Wake fixes active via .stone (/usr/lib/); removed legacy /etc/ overrides"
+        fi
     else
         run_root install -Dm0644 "$ROOT_DIR/system/61-validity-no-persist.rules" \
             /etc/udev/rules.d/61-validity-no-persist.rules
-        run_root install -Dm0755 "$ROOT_DIR/system/fprintd-reset" \
-            /usr/lib/systemd/system-sleep/fprintd-reset
         run_root install -Dm0644 "$ROOT_DIR/system/10-wait-usb.conf" \
             /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
-        ui_ok "Installed wake fixes into /etc/ and /usr/lib/systemd/system-sleep/"
+        if [[ "$DISTRO" == "fedora" ]]; then
+            run_root install -Dm0755 "$ROOT_DIR/system/fprintd-reset" \
+                /usr/lib/systemd/system-sleep/fprintd-reset
+            ui_ok "Installed wake fixes into /etc/ and /usr/lib/systemd/system-sleep/"
+        else
+            # AerynOS manages /usr atomically with moss; systemd-sleep ignores /etc/systemd/system-sleep/.
+            cat <<'EOF' | run_root install -Dm0644 /dev/stdin "$AERYNOS_RESUME_UNIT"
+[Unit]
+Description=Reset fprintd after suspend/hibernate for Validity 06cb:009a
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/systemctl stop fprintd.service
+
+[Install]
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+EOF
+            run_root systemctl daemon-reload
+            run_root systemctl enable fprintd-resume-reset.service
+            ui_ok "Installed wake fixes into /etc/udev/rules.d/ and /etc/systemd/system/"
+        fi
     fi
 
     run_root systemctl daemon-reload
@@ -425,6 +817,45 @@ step_pam_and_lock() {
     fi
 }
 
+configure_aerynos_pam_file() {
+    local pam_file="$1"
+    local include_password="${2:-0}"
+    if [[ -f "$pam_file" ]] && ! grep -qF "$PAM_MANAGED_MARKER" "$pam_file"; then
+        if grep -q "pam_fprintd\.so" "$pam_file"; then
+            ui_skip "${pam_file} already enables pam_fprintd.so"
+        else
+            ui_warn "${pam_file} has custom configuration; leaving untouched."
+            ui_warn "To enable fingerprint auth there, add 'auth sufficient pam_fprintd.so' before 'auth include system-auth'."
+        fi
+        return 0
+    fi
+
+    {
+        printf '#%%PAM-1.0\n'
+        printf '%s (safe to remove via uninstall.sh)\n' "$PAM_MANAGED_MARKER"
+        printf 'auth       required   pam_faillock.so preauth\n'
+        printf 'auth       sufficient pam_fprintd.so\n'
+        printf 'auth       include    system-auth\n'
+        printf 'account    include    system-auth\n'
+        if (( include_password )); then
+            printf 'password   include    system-auth\n'
+        fi
+        printf 'session    include    system-auth\n'
+    } | run_root install -Dm0644 /dev/stdin "$pam_file"
+    ui_ok "Configured ${pam_file} for fingerprint authentication"
+}
+
+step_pam_aerynos() {
+    STEP=$((STEP + 1))
+    ui_step "$STEP" "$TOTAL_STEPS" "Configuring PAM for sudo & polkit"
+
+    configure_aerynos_pam_file "/etc/pam.d/sudo" 0
+    if [[ -f /usr/share/defaults/pam.d/polkit-1 || -f /etc/pam.d/polkit-1 ]]; then
+        configure_aerynos_pam_file "/etc/pam.d/polkit-1" 1
+    fi
+    ui_ok "GDM & KDE fingerprint PAM configs are shipped natively by AerynOS"
+}
+
 step_runtime_data() {
     STEP=$((STEP + 1))
     ui_step "$STEP" "$TOTAL_STEPS" "Checking validity runtime data"
@@ -434,10 +865,6 @@ step_runtime_data() {
     elif (( DATA_READY )); then
         ui_skip "${VALIDITY_DATA_DIR}/ already populated"
     else
-        if ! command -v innoextract >/dev/null 2>&1; then
-            ui_ok "Installing innoextract to unpack Lenovo firmware extension..."
-            run_root "$DNF" install -y innoextract
-        fi
         run_root python3 "$ROOT_DIR/scripts/extract-validity-data.py" --fetch --fetch-firmware
         ui_ok "Populated and verified ${VALIDITY_DATA_DIR}/"
     fi
@@ -486,9 +913,25 @@ print_summary() {
     fi
 
     ui_header "Installation Complete"
-    printf "  %sInstalled:%s  %s\n" "${C_DIM}" "${C_RESET}" "$(rpm -q libfprint 2>/dev/null || printf '%s' "unknown")"
+    if [[ "$DISTRO" == "fedora" ]]; then
+        printf "  %sInstalled:%s  %s\n" "${C_DIM}" "${C_RESET}" "$(rpm -q libfprint 2>/dev/null || printf '%s' "unknown")"
+    else
+        printf "  %sInstalled:%s  %s\n" "${C_DIM}" "${C_RESET}" "$(moss_installed_pkg libfprint || printf '%s' "pending system-model sync")"
+    fi
     printf "  %sVerify:%s     fprintd-list \"\$USER\" && fprintd-enroll\n" "${C_DIM}" "${C_RESET}"
     printf "  %sRollback:%s   ./uninstall.sh\n\n" "${C_DIM}" "${C_RESET}"
+}
+
+cleanup_build_artifacts() {
+    if (( ! SKIP_BUILD && ! KEEP_BUILD )); then
+        if [[ "$DISTRO" == "fedora" ]]; then
+            rm -rf "$TOPDIR"
+        else
+            rm -rf "$STONE_TOPDIR"
+        fi
+    elif [[ "$DISTRO" == "aerynos" ]]; then
+        rm -rf "$STONE_TOPDIR/data-out"
+    fi
 }
 
 main() {
@@ -507,29 +950,60 @@ main() {
         return 0
     fi
 
-    TOTAL_STEPS=3 # pkg + pam/lock + data
-    if (( ! SKIP_BUILD )); then
-        TOTAL_STEPS=$((TOTAL_STEPS + 1))
-    fi
-    if (( ! SKIP_WAKE_FIXES )); then
-        TOTAL_STEPS=$((TOTAL_STEPS + 1))
-    fi
-    if (( INIT_SENSOR )); then
-        TOTAL_STEPS=$((TOTAL_STEPS + 1))
-    fi
+    if [[ "$DISTRO" == "fedora" ]]; then
+        TOTAL_STEPS=3 # pkg + pam/lock + data
+        if (( ! SKIP_BUILD )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
+        if (( ! SKIP_WAKE_FIXES )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
+        if (( INIT_SENSOR )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
 
-    if (( ! SKIP_BUILD )); then
-        step_build_rpm
+        if (( ! SKIP_BUILD )); then
+            step_build_rpm
+        fi
+        step_install_packages
+        if (( ! SKIP_WAKE_FIXES )); then
+            step_wake_fixes
+        fi
+        step_pam_and_lock
+        step_runtime_data
+        if (( INIT_SENSOR )); then
+            step_init_sensor
+        fi
+    else
+        TOTAL_STEPS=3 # data-stone + pkg/index + pam
+        if (( ! SKIP_BUILD )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
+        if (( ! SKIP_WAKE_FIXES )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
+        if (( INIT_SENSOR && ! HAS_SYSTEM_MODEL )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
+
+        if (( ! SKIP_BUILD )); then
+            step_build_stone
+        fi
+        step_build_data_stone
+        step_install_aerynos_packages
+        if (( ! SKIP_WAKE_FIXES )); then
+            step_wake_fixes
+        fi
+        step_pam_aerynos
+        if (( INIT_SENSOR )); then
+            if (( HAS_SYSTEM_MODEL )); then
+                ui_warn "Skipping --init-sensor: sync /etc/moss/system-model.kdl first, then run fprintd-list with LIBFPRINT_VALIDITY_ALLOW_FLASH_WRITES=1 once."
+            else
+                step_init_sensor
+            fi
+        fi
     fi
-    step_install_packages
-    if (( ! SKIP_WAKE_FIXES )); then
-        step_wake_fixes
-    fi
-    step_pam_and_lock
-    step_runtime_data
-    if (( INIT_SENSOR )); then
-        step_init_sensor
-    fi
+    cleanup_build_artifacts
     print_summary
 }
 

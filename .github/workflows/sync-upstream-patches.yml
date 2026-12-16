@@ -11,23 +11,15 @@ permissions:
   pull-requests: write
 
 jobs:
-  sync-patches:
-    name: Check upstream MR !626 & T480 patches
+  fetch:
+    name: Fetch upstream MR !626 & T480 patches
     runs-on: ubuntu-latest
-    container:
-      image: registry.fedoraproject.org/fedora:latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
 
     steps:
-      - name: Install tooling
-        run: |
-          dnf install -y --setopt=install_weak_deps=False \
-            curl git dnf5-plugins rpm-build rpmdevtools python3 findutils tar xz gh
-
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Configure git safe.directory
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Fetch latest upstream patches
         run: ./scripts/update-patches.sh --fetch
@@ -43,20 +35,131 @@ jobs:
             git diff --stat patches/
           fi
 
-      - name: Verify patches apply cleanly to current Fedora libfprint SRPM
+      - name: Upload updated patches
         if: steps.diff.outputs.changed == 'true'
-        run: ./scripts/update-patches.sh --check
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-patches
+          path: patches/
+          include-hidden-files: true
+          retention-days: 1
+
+  verify-fedora:
+    name: Verify on Fedora
+    needs: fetch
+    if: needs.fetch.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: registry.fedoraproject.org/fedora:latest
+
+    steps:
+      - name: Install tooling
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            curl git dnf5-plugins rpm-build rpmdevtools python3 findutils tar xz
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download updated patches
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-patches
+          path: patches
+
+      - name: Configure git safe.directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Verify patches apply cleanly to current Fedora libfprint SRPM
+        run: ./scripts/update-patches.sh --check --target fedora
 
       - name: Build and test patched Fedora RPM
-        if: steps.diff.outputs.changed == 'true'
         run: |
           ./scripts/build-rpm.sh --install-deps --srpm-only
           rpmbuild -bb --define "_topdir $PWD/rpmbuild" "$PWD/rpmbuild/SPECS/libfprint.spec"
           rm -rf "$PWD/rpmbuild"
 
+  verify-aerynos:
+    name: Verify on AerynOS
+    needs: fetch
+    if: needs.fetch.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download updated patches
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-patches
+          path: patches
+
+      - name: Resolve latest aerynOS/os-tools revision
+        id: ostools
+        run: |
+          sha="$(git ls-remote https://github.com/aerynOS/os-tools.git refs/heads/main | awk '{print $1}')"
+          test -n "$sha"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache aerynOS boulder & moss
+        id: cache-ostools
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/aerynos-tools
+          key: aerynos-os-tools-${{ runner.os }}-${{ steps.ostools.outputs.sha }}
+
+      - name: Build aerynOS boulder & moss
+        if: steps.cache-ostools.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang pkg-config
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          git clone --depth=1 https://github.com/aerynOS/os-tools.git "$tmp/os-tools"
+          git -C "$tmp/os-tools" fetch --depth=1 origin "${{ steps.ostools.outputs.sha }}"
+          git -C "$tmp/os-tools" checkout --detach "${{ steps.ostools.outputs.sha }}"
+          (
+            cd "$tmp/os-tools"
+            rustup show
+            CC=clang cargo build --release -p boulder -p moss
+          )
+          git clone --depth=1 https://github.com/spdx/license-list-data.git "$tmp/license-list-data"
+          tools_dir="$HOME/.local/aerynos-tools"
+          rm -rf "$tools_dir"
+          mkdir -p "$tools_dir/bin" "$tools_dir/share/boulder/licenses"
+          cp "$tmp/os-tools/target/release/boulder" "$tmp/os-tools/target/release/moss" "$tools_dir/bin/"
+          cp -R "$tmp/os-tools/boulder/data/"* "$tools_dir/share/boulder/"
+          cp "$tmp/license-list-data/text/"* "$tools_dir/share/boulder/licenses/"
+
+      - name: Build and test patched AerynOS .stone packages
+        run: |
+          tools_dir="$HOME/.local/aerynos-tools"
+          sudo env \
+            PATH="$tools_dir/bin:$PATH" \
+            BOULDER_DATA_DIR="$tools_dir/share/boulder" \
+            ./scripts/build-stone.sh --stream unstable
+          "$tools_dir/bin/moss" inspect --check stonebuild/out/libfprint-*.stone
+          sudo rm -rf stonebuild
+
+  merge-sync:
+    name: Open and auto-merge verified sync PR
+    needs: [fetch, verify-fedora, verify-aerynos]
+    if: needs.fetch.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download verified patches
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-patches
+          path: patches
+
       - name: Open or update pull request
         id: pr
-        if: steps.diff.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
           branch: auto/sync-upstream-patches
@@ -68,10 +171,10 @@ jobs:
             - [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626)
             - [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint)
 
-            `./scripts/update-patches.sh --check` and `rpmbuild -bb` (including `meson test`) passed on Fedora's current `libfprint` SRPM.
+            Verified on both Fedora (`update-patches.sh --check` + `rpmbuild -bb`) and AerynOS (`build-stone.sh` + `meson test` + `moss inspect --check`).
 
       - name: Auto-merge verified sync PR
-        if: steps.diff.outputs.changed == 'true' && steps.pr.outputs.pull-request-number != ''
+        if: steps.pr.outputs.pull-request-number != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

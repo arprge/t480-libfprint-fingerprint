@@ -5,7 +5,8 @@ Because upstream libfprint cannot redistribute proprietary Synaptics/Lenovo blob
 this script extracts the required blobs locally from `python-validity` (either from
 a local checkout via --source or fetched directly via --fetch), appends the 32-byte
 HMAC-SHA256 integrity trailer expected by MR !626, and optionally downloads and
-extracts Lenovo's 6_07f_lenovo_mis_qm.xpfwext firmware extension via --fetch-firmware.
+extracts Lenovo's 6_07f_lenovo_mis_qm.xpfwext firmware extension via --fetch-firmware
+(using `innoextract` when installed, or a built-in pure-Python Inno Setup extractor).
 
 No proprietary blobs are stored in this repository.
 """
@@ -15,12 +16,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import lzma
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import urllib.request
+import zlib
 from binascii import unhexlify
 from pathlib import Path
 
@@ -135,6 +139,8 @@ def extract_fw_pubkey(tls_source: str) -> tuple[bytes, bytes]:
 
 
 def fetch_url(url: str, referer: str | None = None) -> bytes:
+    if not url.startswith("https://"):
+        raise ValueError(f"Refusing non-HTTPS URL: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; U; Linux)"})
     if referer:
         req.add_header("Referer", referer)
@@ -179,12 +185,116 @@ def load_sources(explicit: Path | None, fetch: bool) -> tuple[str, str, str]:
     )
 
 
-def fetch_and_extract_firmware(output_dir: Path) -> None:
-    if not shutil.which("innoextract"):
+def _read_inno_block(buf: bytes, offset: int) -> tuple[bytes, int]:
+    """Read and optionally LZMA1-decompress one Inno Setup 5.x header block."""
+    if offset + 9 > len(buf):
+        raise RuntimeError("Truncated Inno Setup header block")
+
+    block_crc, block_size, compressed = struct.unpack_from("<IIB", buf, offset)
+    actual_hdr_crc = zlib.crc32(buf[offset + 4 : offset + 9]) & 0xFFFFFFFF
+    if actual_hdr_crc != block_crc:
         raise RuntimeError(
-            "'innoextract' is required for --fetch-firmware. Install it with: sudo dnf install innoextract"
+            f"Inno Setup block header CRC mismatch at {offset:#x}: "
+            f"expected {block_crc:#x}, got {actual_hdr_crc:#x}"
         )
 
+    pos = offset + 9
+    end = pos + block_size
+    if end > len(buf):
+        raise RuntimeError("Truncated Inno Setup block payload")
+
+    raw = bytearray()
+    while pos < end:
+        if pos + 4 > end:
+            raise RuntimeError("Truncated Inno Setup chunk header")
+        (chunk_crc,) = struct.unpack_from("<I", buf, pos)
+        pos += 4
+        take = min(4096, end - pos)
+        chunk = buf[pos : pos + take]
+        actual_chunk_crc = zlib.crc32(chunk) & 0xFFFFFFFF
+        if actual_chunk_crc != chunk_crc:
+            raise RuntimeError(
+                f"Inno Setup block chunk CRC mismatch at {pos:#x}: "
+                f"expected {chunk_crc:#x}, got {actual_chunk_crc:#x}"
+            )
+        raw.extend(chunk)
+        pos += take
+
+    if not compressed:
+        return bytes(raw), pos
+
+    if len(raw) < 5:
+        raise RuntimeError("Truncated LZMA1 properties in Inno Setup header block")
+
+    props = raw[:5]
+    pb_lp_lc = props[0]
+    lc = pb_lp_lc % 9
+    rem = pb_lp_lc // 9
+    lp = rem % 5
+    pb = rem // 5
+    (dict_size,) = struct.unpack_from("<I", props, 1)
+    decompressor = lzma.LZMADecompressor(
+        format=lzma.FORMAT_RAW,
+        filters=[
+            {
+                "id": lzma.FILTER_LZMA1,
+                "lc": lc,
+                "lp": lp,
+                "pb": pb,
+                "dict_size": dict_size,
+            }
+        ],
+    )
+    return decompressor.decompress(bytes(raw[5:])), pos
+
+
+def _extract_fwext_python(exe_data: bytes) -> bytes:
+    """Pure-Python extractor for Lenovo's Inno Setup 5.5.7 unicode installer."""
+    idx = exe_data.find(b"rDlPtS")
+    if idx < 0 or idx + 40 > len(exe_data):
+        raise RuntimeError("Could not locate Inno Setup SetupLdr offset table (rDlPtS)")
+
+    vals = struct.unpack_from("<7I", exe_data, idx + 12)
+    hdr_off, data_off = vals[5], vals[6]
+
+    if exe_data[hdr_off : hdr_off + 22] != b"Inno Setup Setup Data ":
+        raise RuntimeError("Unexpected Inno Setup header magic")
+    if exe_data[data_off : data_off + 4] != b"zlb\x1a":
+        raise RuntimeError("Unexpected Inno Setup data chunk magic")
+
+    _block1, next_off = _read_inno_block(exe_data, hdr_off + 64)
+    block2, _ = _read_inno_block(exe_data, next_off)
+    if len(block2) == 0 or len(block2) % 74 != 0:
+        raise RuntimeError(f"Unexpected Inno Setup data entry table size: {len(block2)}")
+
+    prop = exe_data[data_off + 4]
+    dict_size = (2 | (prop & 1)) << (prop // 2 + 11) if prop < 40 else (1 << 32) - 1
+    chunk_sz = struct.unpack_from("<IIIQQQ", block2, 0)[5]
+
+    stream_end = data_off + 4 + chunk_sz
+    if stream_end > len(exe_data):
+        raise RuntimeError("Truncated Inno Setup LZMA2 data stream")
+
+    decompressor = lzma.LZMADecompressor(
+        format=lzma.FORMAT_RAW,
+        filters=[{"id": lzma.FILTER_LZMA2, "dict_size": dict_size}],
+    )
+    decompressed = decompressor.decompress(exe_data[data_off + 5 : stream_end])
+
+    for off in range(0, len(block2), 74):
+        _fs, _ls, _start_off, file_off, file_sz, _csz = struct.unpack_from("<IIIQQQ", block2, off)
+        entry_sha1 = block2[off + 36 : off + 56]
+        blob = decompressed[file_off : file_off + file_sz]
+        if (
+            hashlib.sha256(blob).hexdigest() == FWEXT_SHA256
+            and hashlib.sha1(blob).digest() == entry_sha1
+        ):
+            return blob
+
+    raise RuntimeError(f"Could not find {FWEXT_NAME} inside Lenovo driver archive")
+
+
+def fetch_and_extract_firmware(output_dir: Path) -> None:
     print(f"==> Downloading Lenovo Windows driver ({LENOVO_DRIVER_URL})...")
     data = fetch_url(LENOVO_DRIVER_URL, referer=LENOVO_DRIVER_URL)
 
@@ -196,43 +306,48 @@ def fetch_and_extract_firmware(output_dir: Path) -> None:
             f"  got:      {actual_sha512}"
         )
 
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
-        exe_path = tmp_path / "nz3gf07w.exe"
-        exe_path.write_bytes(data)
+    if shutil.which("innoextract"):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            exe_path = tmp_path / "nz3gf07w.exe"
+            exe_path.write_bytes(data)
 
-        subprocess.run(
-            [
-                "innoextract",
-                "--silent",
-                "--output-dir",
-                str(tmp_path),
-                "--include",
-                FWEXT_NAME,
-                "--collisions",
-                "overwrite",
-                str(exe_path),
-            ],
-            check=True,
-        )
-
-        matches = list(tmp_path.rglob(FWEXT_NAME))
-        if not matches:
-            raise RuntimeError(f"Could not find {FWEXT_NAME} inside Lenovo driver archive")
-
-        fw_bytes = matches[0].read_bytes()
-        actual_sha256 = hashlib.sha256(fw_bytes).hexdigest()
-        if actual_sha256 != FWEXT_SHA256:
-            raise RuntimeError(
-                f"SHA-256 mismatch for {FWEXT_NAME}!\n"
-                f"  expected: {FWEXT_SHA256}\n"
-                f"  got:      {actual_sha256}"
+            subprocess.run(
+                [
+                    "innoextract",
+                    "--silent",
+                    "--output-dir",
+                    str(tmp_path),
+                    "--include",
+                    FWEXT_NAME,
+                    "--collisions",
+                    "overwrite",
+                    str(exe_path),
+                ],
+                check=True,
             )
 
-        dst = output_dir / FWEXT_NAME
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(fw_bytes)
-        print(f"  extracted {dst} ({len(fw_bytes)} B, SHA-256 verified)")
+            matches = list(tmp_path.rglob(FWEXT_NAME))
+            if not matches:
+                raise RuntimeError(f"Could not find {FWEXT_NAME} inside Lenovo driver archive")
+
+            fw_bytes = matches[0].read_bytes()
+    else:
+        print("  innoextract not found; using built-in pure-Python Inno Setup extractor...")
+        fw_bytes = _extract_fwext_python(data)
+
+    actual_sha256 = hashlib.sha256(fw_bytes).hexdigest()
+    if actual_sha256 != FWEXT_SHA256:
+        raise RuntimeError(
+            f"SHA-256 mismatch for {FWEXT_NAME}!\n"
+            f"  expected: {FWEXT_SHA256}\n"
+            f"  got:      {actual_sha256}"
+        )
+
+    dst = output_dir / FWEXT_NAME
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(fw_bytes)
+    print(f"  extracted {dst} ({len(fw_bytes)} B, SHA-256 verified)")
 
 
 def main() -> int:
@@ -257,7 +372,7 @@ def main() -> int:
     parser.add_argument(
         "--fetch-firmware",
         action="store_true",
-        help=f"Download Lenovo's Windows driver and extract verified {FWEXT_NAME} (requires innoextract)",
+        help=f"Download Lenovo's Windows driver and extract verified {FWEXT_NAME} (uses innoextract if available, else pure-Python fallback)",
     )
     parser.add_argument(
         "--verify",

@@ -1,0 +1,112 @@
+name: Build AerynOS Stones
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly check against upstream AerynOS recipe & stream updates
+    - cron: "15 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  build-stone:
+    name: AerynOS (${{ matrix.stream }})
+    if: github.event_name != 'pull_request' || github.head_ref != 'auto/sync-upstream-patches'
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stream: "unstable"
+            experimental: false
+          - stream: "volatile"
+            experimental: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve latest aerynOS/os-tools revision
+        id: ostools
+        run: |
+          sha="$(git ls-remote https://github.com/aerynOS/os-tools.git refs/heads/main | awk '{print $1}')"
+          test -n "$sha"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "os-tools main: ${sha}"
+
+      - name: Cache aerynOS boulder & moss
+        id: cache-ostools
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/aerynos-tools
+          key: aerynos-os-tools-${{ runner.os }}-${{ steps.ostools.outputs.sha }}
+
+      - name: Build aerynOS boulder & moss
+        if: steps.cache-ostools.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang pkg-config
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          git clone --depth=1 https://github.com/aerynOS/os-tools.git "$tmp/os-tools"
+          git -C "$tmp/os-tools" fetch --depth=1 origin "${{ steps.ostools.outputs.sha }}"
+          git -C "$tmp/os-tools" checkout --detach "${{ steps.ostools.outputs.sha }}"
+          (
+            cd "$tmp/os-tools"
+            rustup show
+            CC=clang cargo build --release -p boulder -p moss
+          )
+          git clone --depth=1 https://github.com/spdx/license-list-data.git "$tmp/license-list-data"
+          tools_dir="$HOME/.local/aerynos-tools"
+          rm -rf "$tools_dir"
+          mkdir -p "$tools_dir/bin" "$tools_dir/share/boulder/licenses"
+          cp "$tmp/os-tools/target/release/boulder" "$tmp/os-tools/target/release/moss" "$tools_dir/bin/"
+          cp -R "$tmp/os-tools/boulder/data/"* "$tools_dir/share/boulder/"
+          cp "$tmp/license-list-data/text/"* "$tools_dir/share/boulder/licenses/"
+
+      - name: Build patched libfprint .stone packages
+        run: |
+          tools_dir="$HOME/.local/aerynos-tools"
+          sudo env \
+            PATH="$tools_dir/bin:$PATH" \
+            BOULDER_DATA_DIR="$tools_dir/share/boulder" \
+            ./scripts/build-stone.sh --stream "${{ matrix.stream }}"
+          sudo chown -R "$(id -u):$(id -g)" stonebuild
+
+      - name: Verify built .stone packages and wake fixes
+        run: |
+          tools_dir="$HOME/.local/aerynos-tools"
+          export PATH="$tools_dir/bin:$PATH"
+          moss index -i stonebuild/out
+          moss inspect --check stonebuild/out/libfprint-*.stone
+          main_stone=""
+          for f in stonebuild/out/libfprint-[0-9]*.stone; do
+            case "${f##*/}" in
+              *-dbginfo-*|*-devel-*|*-docs-*) continue ;;
+            esac
+            main_stone="$f"
+            break
+          done
+          test -n "$main_stone"
+          echo "Verifying layout of ${main_stone##*/}..."
+          layout="$(moss inspect "$main_stone")"
+          for expected in \
+            "/usr/lib/udev/rules.d/61-validity-no-persist.rules" \
+            "/usr/lib/systemd/system-sleep/fprintd-reset" \
+            "/usr/lib/systemd/system/fprintd.service.d/10-wait-usb.conf"
+          do
+            echo "  checking $expected"
+            grep -qF "$expected" <<<"$layout"
+          done
+
+      - name: Upload .stone artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: libfprint-validity-aerynos-${{ matrix.stream }}
+          path: |
+            stonebuild/out/*.stone
+            stonebuild/out/stone.index
+          retention-days: 14

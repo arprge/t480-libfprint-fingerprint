@@ -16,6 +16,7 @@ PATCH_LINES = [
     "Patch100:       0001-libfprint-mr626-validity.patch",
     "Patch101:       0002-libfprint-mr626-validity-t480.patch",
     "Patch102:       0003-validity-fast-probe.patch",
+    "Patch103:       0004-validity-verify-retry-ux.patch",
 ]
 
 WAKE_SOURCE_LINES = [
@@ -51,6 +52,7 @@ def patch_spec_text(
     has_patch100 = any(re.match(r"^Patch100\s*:", l) for l in lines)
     has_patch101 = any(re.match(r"^Patch101\s*:", l) for l in lines)
     has_patch102 = any(re.match(r"^Patch102\s*:", l) for l in lines)
+    has_patch103 = any(re.match(r"^Patch103\s*:", l) for l in lines)
     has_source100 = any(re.match(r"^Source100\s*:", l) for l in lines)
     has_openssl = any(re.match(r"^BuildRequires\s*:\s*openssl-devel\b", l) for l in lines)
 
@@ -92,6 +94,8 @@ def patch_spec_text(
                 out.append(PATCH_LINES[1] + "\n")
             if not has_patch102:
                 out.append(PATCH_LINES[2] + "\n")
+            if not has_patch103:
+                out.append(PATCH_LINES[3] + "\n")
             if not has_openssl:
                 out.append("BuildRequires:  openssl-devel\n")
             patches_inserted = True

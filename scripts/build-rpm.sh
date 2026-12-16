@@ -134,6 +134,7 @@ main() {
         "$ROOT_DIR/patches/0001-libfprint-mr626-validity.patch" \
         "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch" \
         "$ROOT_DIR/patches/0003-validity-fast-probe.patch" \
+        "$ROOT_DIR/patches/0004-validity-verify-retry-ux.patch" \
         "$TOPDIR/SOURCES/"
 
     patch_spec_args=(--tag "$RELEASE_TAG")

@@ -16,6 +16,7 @@ readonly -a PATCHES=(
     "0001-libfprint-mr626-validity.patch"
     "0002-libfprint-mr626-validity-t480.patch"
     "0003-validity-fast-probe.patch"
+    "0004-validity-verify-retry-ux.patch"
 )
 
 ACTION="check"

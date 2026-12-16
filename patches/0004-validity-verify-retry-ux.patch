@@ -1,0 +1,177 @@
+diff --git a/libfprint/drivers/validity/validity.h b/libfprint/drivers/validity/validity.h
+index f2e4d81..a0d32f9 100644
+--- a/libfprint/drivers/validity/validity.h
++++ b/libfprint/drivers/validity/validity.h
+@@ -211,6 +211,8 @@ typedef enum {
+   VERIFY_GET_PRG_STATUS_RECV,
+   VERIFY_CAPTURE_STOP,
+   VERIFY_CAPTURE_STOP_RECV,
++  VERIFY_LED_OFF,
++  VERIFY_LED_OFF_RECV,
+   VERIFY_MATCH_START,
+   VERIFY_MATCH_START_RECV,
+   VERIFY_WAIT_MATCH_INT,
+@@ -218,8 +220,6 @@ typedef enum {
+   VERIFY_GET_RESULT_RECV,
+   VERIFY_CLEANUP,
+   VERIFY_CLEANUP_RECV,
+-  VERIFY_LED_OFF,
+-  VERIFY_LED_OFF_RECV,
+   VERIFY_GET_MATCH_USER,       /* read the matched user record (cmd 0x4a) */
+   VERIFY_GET_MATCH_USER_RECV,
+   VERIFY_DONE,
+@@ -348,9 +348,10 @@ struct _FpiDeviceValidity
+   guint    enroll_reject_retries;   /* cumulative frame retries -- bounds broken-firmware loops */
+   gint     enroll_reported;         /* highest completed_stages reported this action */
+ 
+-  /* Verify: retry state for empty/phantom captures (no finger down) */
++  /* Verify: retry state for empty/phantom captures and repeated bad scans */
+   guint    verify_capture_retries;
+   gboolean verify_recapture;
++  gboolean verify_bad_scan;
+ 
+   /* Verify/identify cancelled while capturing: the capture is stopped (and the LED
+    * turned off) before the action completes with the stored error, so the sensor
+diff --git a/libfprint/drivers/validity/validity_verify.c b/libfprint/drivers/validity/validity_verify.c
+index 55d8f77..2027506 100644
+--- a/libfprint/drivers/validity/validity_verify.c
++++ b/libfprint/drivers/validity/validity_verify.c
+@@ -757,6 +757,7 @@ verify_run_state (FpiSsm   *ssm,
+     case VERIFY_LED_ON:
+       self->verify_capture_retries = 0;
+       self->verify_recapture = FALSE;
++      self->verify_bad_scan = FALSE;
+       /* The match decision must come from this attempt's get_match_result
+        * alone; drop anything an earlier action left behind. */
+       validity_verify_clear_match_state (self);
+@@ -802,11 +803,17 @@ verify_run_state (FpiSsm   *ssm,
+       /* Capture status: len(4) | x(2) | y(2) | w1(2) | w2(2) | error(4).
+        * A real finger reports non-zero geometry and error==0. An empty
+        * "phantom" capture (no finger on the sensor) reports x=0/y=0 and a
+-       * non-zero error. python-validity raises on this and its identify loop
+-       * re-captures; mirror that so verify waits for a real finger instead of
+-       * running a match that can only fail. */
++       * non-zero error (e.g. 0x80000002), which we silently re-arm.
++       *
++       * A non-zero geometry (x>0 && y>0) with a non-zero error word (e.g.
++       * 0x08000000 / 0x00080000) means a real finger is on the pad but the
++       * capture failed quality checks (often because the finger was already
++       * touching or lifting when capture armed). Allow one quick silent
++       * re-capture in case contact settles; if it persists, turn the LED off
++       * and report FP_DEVICE_RETRY_REMOVE_FINGER instead of spinning forever. */
+       {
+         gboolean empty = TRUE;
++        gboolean bad_finger_scan = FALSE;
+ 
+         if (self->cmd_response_data && self->cmd_response_len >= 16)
+           {
+@@ -818,7 +825,8 @@ verify_run_state (FpiSsm   *ssm,
+             guint32 err = d[12] | (d[13] << 8) | (d[14] << 16) | ((guint32) d[15] << 24);
+             fp_dbg ("Verify capture status: x=%u y=%u w1=%u w2=%u error=0x%08x",
+                     x, y, w1, w2, err);
+-            empty = (err != 0 || x == 0 || y == 0);
++            empty = (x == 0 || y == 0);
++            bad_finger_scan = (!empty && err != 0);
+           }
+ 
+         if (empty)
+@@ -831,6 +839,19 @@ verify_run_state (FpiSsm   *ssm,
+             fp_dbg ("Verify: empty capture (no finger yet) -- re-arming (attempt %u)",
+                     ++self->verify_capture_retries);
+           }
++        else if (bad_finger_scan)
++          {
++            if (++self->verify_capture_retries <= 1)
++              {
++                self->verify_recapture = TRUE;
++                fp_dbg ("Verify: capture quality error -- retrying once");
++              }
++            else
++              {
++                self->verify_bad_scan = TRUE;
++                fp_info ("Verify: repeated capture quality error -- asking user to remove finger");
++              }
++          }
+         else
+           {
+             self->verify_capture_retries = 0;
+@@ -848,8 +869,10 @@ verify_run_state (FpiSsm   *ssm,
+ 
+     case VERIFY_CAPTURE_STOP_RECV:
+       /* Cleanup status doesn't matter. If the last capture was empty (no
+-       * finger), loop back to re-arm; a short delay avoids busy-looping the
+-       * sensor while waiting for the user to place a finger. */
++       * finger) or a first transient quality error, loop back to re-arm; a
++       * short delay avoids busy-looping the sensor. Otherwise proceed to
++       * VERIFY_LED_OFF immediately so the user gets an instant visual cue to
++       * lift their finger before the ~1.15s on-chip match runs. */
+       if (self->verify_recapture)
+         {
+           self->verify_recapture = FALSE;
+@@ -861,6 +884,21 @@ verify_run_state (FpiSsm   *ssm,
+         }
+       break;
+ 
++    case VERIFY_LED_OFF:
++      {
++        gsize cmd_len;
++        const guint8 *cmd = validity_capture_glow_end_cmd (&cmd_len);
++        vcsfw_tls_cmd_send (self, ssm, cmd, cmd_len, NULL);
++      }
++      break;
++
++    case VERIFY_LED_OFF_RECV:
++      if (self->verify_bad_scan)
++        fpi_ssm_jump_to_state (ssm, VERIFY_DONE);
++      else
++        fpi_ssm_next_state (ssm);
++      break;
++
+     case VERIFY_MATCH_START:
+       {
+         gsize cmd_len;
+@@ -912,18 +950,6 @@ verify_run_state (FpiSsm   *ssm,
+       fpi_ssm_next_state (ssm);
+       break;
+ 
+-    case VERIFY_LED_OFF:
+-      {
+-        gsize cmd_len;
+-        const guint8 *cmd = validity_capture_glow_end_cmd (&cmd_len);
+-        vcsfw_tls_cmd_send (self, ssm, cmd, cmd_len, NULL);
+-      }
+-      break;
+-
+-    case VERIFY_LED_OFF_RECV:
+-      fpi_ssm_next_state (ssm);
+-      break;
+-
+     case VERIFY_GET_MATCH_USER:
+       verify_get_match_user (ssm, self);
+       break;
+@@ -1093,6 +1119,25 @@ verify_ssm_done (FpiSsm   *ssm,
+       return;
+     }
+ 
++  if (self->verify_bad_scan)
++    {
++      GError *retry_err = fpi_device_retry_new (FP_DEVICE_RETRY_REMOVE_FINGER);
++
++      self->verify_bad_scan = FALSE;
++      validity_verify_clear_match_state (self);
++      if (self->identify_mode)
++        {
++          fpi_device_identify_report (dev, NULL, NULL, retry_err);
++          fpi_device_identify_complete (dev, NULL);
++        }
++      else
++        {
++          fpi_device_verify_report (dev, FPI_MATCH_ERROR, NULL, retry_err);
++          fpi_device_verify_complete (dev, NULL);
++        }
++      return;
++    }
++
+   /* Parse stored match result */
+   MatchResult match = { 0 };
+   gboolean have_match = FALSE;

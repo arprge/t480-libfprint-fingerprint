@@ -4,7 +4,7 @@ Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fin
 
 didn't like that `python-validity` + `open-fprintd` runs as a background Python daemon, so I packaged upstream [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) + [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint) + a small fast-probe patch (`0003-validity-fast-probe.patch`, skips the redundant USB port reset in `dev_probe()` with automatic fallback) into native Fedora RPM and AerynOS `.stone` packages along with the udev/systemd wake fixes for S3.
 
-With this, `fprintd` only spins up on demand over D-Bus and exits after ~30s idle, the USB reader actually autosuspends, and existing sensor TLS pairing is preserved.
+With this, the fingerprint reader sleeps and wakes with the laptop, `fprintd` runs only on demand over D-Bus, the sensor autosuspends when idle
 
 No proprietary Synaptics/Lenovo blobs are in this repo — there's a small script to generate the HMAC-checked `.bin` files locally from `python-validity` and extract Lenovo's firmware extension (with a pure-Python fallback if `innoextract` isn't installed).
 

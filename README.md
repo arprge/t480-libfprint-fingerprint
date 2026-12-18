@@ -2,7 +2,7 @@
 
 Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fingerprint reader on **Fedora** and **AerynOS** (tested on ThinkPad T480; should also work on T480s, X1C6, X280, T580, etc.).
 
-I got tired of running `python-validity` + `open-fprintd` as a background Python daemon and dealing with suspend/resume issues, so I packaged upstream [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) + [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint) + a small fast-probe patch (`0003-validity-fast-probe.patch`, skips the redundant USB port reset in `dev_probe()` with automatic fallback) into native Fedora RPM and AerynOS `.stone` packages along with the udev/systemd wake fixes for S3.
+didn't like that `python-validity` + `open-fprintd` runs as a background Python daemon, so I packaged upstream [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) + [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint) + a small fast-probe patch (`0003-validity-fast-probe.patch`, skips the redundant USB port reset in `dev_probe()` with automatic fallback) into native Fedora RPM and AerynOS `.stone` packages along with the udev/systemd wake fixes for S3.
 
 With this, `fprintd` only spins up on demand over D-Bus and exits after ~30s idle, the USB reader actually autosuspends, and existing sensor TLS pairing is preserved.
 

@@ -1,8 +1,5 @@
-# Contributing
-
-Honestly, just open a PR or an issue if something breaks or you want to add something. No strict rules here.
-
-A few quick notes if you're changing stuff:
+No one will use this script besides me anyway
+but if you somehow found it randomly, and want to PR:
 
 - Don't commit any proprietary blobs or build output (`*.xpfwext`, `*.bin`, `*.stone`, `*.pkg.tar.*`, `rpmbuild/`, `stonebuild/`, `archbuild/`, `validity-data/`, `backup-validity/`).
 - Keep `patches/` split between upstream MR !626 (`0001-...`) and the T480 fixes (`0002-...`) so it's easy to drop each when it lands upstream.
@@ -26,4 +23,4 @@ And full package builds if you want to test locally:
 ./scripts/build-pkg.sh --install-deps
 ```
 
-CI checks Fedora, AerynOS, and Arch automatically on PRs anyway, so don't stress too much about testing all three yourself.
+CI checks Fedora, AerynOS, and Arch automatically on PRs

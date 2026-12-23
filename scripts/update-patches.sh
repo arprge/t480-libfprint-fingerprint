@@ -12,6 +12,7 @@ readonly LIBFPRINT_GIT_URL="https://gitlab.freedesktop.org/libfprint/libfprint.g
 readonly MR626_REF="refs/merge-requests/626/head"
 readonly T480_URL="https://raw.githubusercontent.com/handyman0/t480-fingerprint/main/patches/libfprint-mr626-validity-t480.patch"
 readonly AERYNOS_RECIPE_URL="${AERYNOS_RECIPE_URL:-https://raw.githubusercontent.com/aerynOS/recipes/main/l/libfprint/stone.yaml}"
+readonly ARCH_PKGBUILD_URL="${ARCH_PKGBUILD_URL:-https://gitlab.archlinux.org/archlinux/packaging/packages/libfprint/-/raw/main/PKGBUILD}"
 readonly -a PATCHES=(
     "0001-libfprint-mr626-validity.patch"
     "0002-libfprint-mr626-validity-t480.patch"
@@ -25,11 +26,11 @@ WORK_DIR=""
 
 usage() {
     cat <<EOF
-Usage: ${0##*/} [--check | --fetch] [--target auto|fedora|aerynos|upstream]
+Usage: ${0##*/} [--check | --fetch] [--target auto|fedora|aerynos|arch|upstream]
 
   --check             Verify all patches apply cleanly (default)
   --fetch             Download latest upstream MR !626 (with binary patches) and T480 patch into patches/
-  --target TARGET     Source target for --check: auto (default), fedora, aerynos, or upstream
+  --target TARGET     Source target for --check: auto (default), fedora, aerynos, arch, or upstream
 EOF
 }
 
@@ -40,13 +41,13 @@ parse_args() {
             --fetch)   ACTION="fetch"; shift ;;
             --target)
                 if [[ $# -lt 2 ]]; then
-                    echo "Error: --target requires a value (auto, fedora, aerynos, or upstream)." >&2
+                    echo "Error: --target requires a value (auto, fedora, aerynos, arch, or upstream)." >&2
                     exit 1
                 fi
                 case "$2" in
-                    auto|fedora|aerynos|upstream) TARGET="$2" ;;
+                    auto|fedora|aerynos|arch|upstream) TARGET="$2" ;;
                     *)
-                        echo "Error: invalid --target '$2' (expected auto, fedora, aerynos, or upstream)." >&2
+                        echo "Error: invalid --target '$2' (expected auto, fedora, aerynos, arch, or upstream)." >&2
                         exit 1
                         ;;
                 esac
@@ -333,14 +334,58 @@ PY
     fi
 }
 
+check_patches_arch() {
+    local pkgbuild=""
+    local version=""
+    local tag=""
+    local url=""
+    local tarball=""
+
+    WORK_DIR="$(mktemp -d)"
+    trap cleanup EXIT
+
+    pkgbuild="$WORK_DIR/PKGBUILD"
+    echo "==> Fetching current Arch Linux libfprint PKGBUILD..."
+    curl --proto '=https' --tlsv1.2 -fsSL "$ARCH_PKGBUILD_URL" -o "$pkgbuild"
+
+    version="$(python3 - "$pkgbuild" <<'PY'
+import re, sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+m = re.search(r"^pkgver=(.+)$", text, re.MULTILINE)
+if not m:
+    raise SystemExit("Missing pkgver in PKGBUILD")
+print(m.group(1).strip().strip('"').strip("'"))
+PY
+)"
+    tag="v${version}"
+    url="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/${tag}/libfprint-${tag}.tar.gz"
+    tarball="$WORK_DIR/libfprint-arch-${tag}.tar.gz"
+
+    echo "==> Downloading Arch Linux libfprint ${version} tarball..."
+    curl --proto '=https' --tlsv1.2 -fsSL "$url" -o "$tarball"
+
+    if check_tarball_patches "$tarball" "Arch Linux libfprint ${version}" 1; then
+        echo "==> All patches apply cleanly to Arch Linux libfprint ${version}!"
+    else
+        echo "==> Note: Arch Linux PKGBUILD ships libfprint ${version}, which does not match MR !626."
+        echo "    (build-pkg.sh automatically resolves a compatible upstream release.)"
+        check_patches_upstream
+    fi
+}
+
 check_patches() {
     case "$TARGET" in
         fedora)   check_patches_fedora ;;
         aerynos)  check_patches_aerynos ;;
+        arch)     check_patches_arch ;;
         upstream) check_patches_upstream ;;
         auto)
             if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
                 check_patches_fedora
+            elif command -v pacman >/dev/null 2>&1; then
+                check_patches_arch
             else
                 check_patches_aerynos
             fi

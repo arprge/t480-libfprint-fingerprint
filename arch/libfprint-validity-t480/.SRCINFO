@@ -1,0 +1,36 @@
+pkgbase = libfprint-validity-t480
+	pkgdesc = Library for fingerprint readers (with Validity 06cb:009a MR !626 + T480 fixes)
+	pkgver = 1.94.100
+	pkgrel = 1
+	url = https://github.com/arprge/t480-libfprint-fingerprint
+	arch = x86_64
+	groups = fprint
+	license = LGPL-2.1-or-later
+	checkdepends = cairo
+	checkdepends = umockdev
+	makedepends = git
+	makedepends = glib2-devel
+	makedepends = gobject-introspection
+	makedepends = gtk-doc
+	makedepends = meson
+	makedepends = python-cairo
+	makedepends = python-gobject
+	makedepends = systemd
+	depends = libgcc
+	depends = glib2
+	depends = glibc
+	depends = libgudev
+	depends = libgusb
+	depends = openssl
+	depends = pixman
+	optdepends = libfprint-validity-t480-data: locally extracted Validity 06cb:009a firmware and constants
+	provides = libfprint=1.94.100
+	provides = libfprint-2.so
+	conflicts = libfprint
+	options = !debug
+	source = libfprint::git+https://gitlab.freedesktop.org/libfprint/libfprint.git#tag=v1.94.100
+	source = t480-libfprint-fingerprint::git+https://github.com/arprge/t480-libfprint-fingerprint.git#branch=main
+	sha256sums = SKIP
+	sha256sums = SKIP
+
+pkgname = libfprint-validity-t480

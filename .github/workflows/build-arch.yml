@@ -1,0 +1,64 @@
+name: Build Arch Package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly check against upstream Arch Linux libfprint PKGBUILD updates
+    - cron: "30 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  build-arch:
+    name: Arch Linux
+    if: github.event_name != 'pull_request' || github.head_ref != 'auto/sync-upstream-patches'
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+
+    steps:
+      - name: Initialize Arch build environment
+        run: |
+          pacman-key --init
+          pacman -Syu --noconfirm --needed git curl python sudo
+          useradd -m builder
+          printf 'builder ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build patched libfprint-validity-t480 package
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su -s /usr/bin/bash builder -c "cd '$GITHUB_WORKSPACE' && ./scripts/build-pkg.sh --install-deps"
+
+      - name: Verify built package contents and wake fixes
+        run: |
+          pkg="$(find archbuild/out -maxdepth 1 -name 'libfprint-validity-t480-[0-9]*.pkg.tar.*' | head -n 1)"
+          test -n "$pkg"
+          echo "Verifying layout of ${pkg##*/}..."
+          layout="$(bsdtar -tf "$pkg")"
+          for expected in \
+            "usr/lib/udev/rules.d/61-validity-no-persist.rules" \
+            "usr/lib/systemd/system-sleep/fprintd-reset" \
+            "usr/lib/systemd/system/fprintd.service.d/10-wait-usb.conf"
+          do
+            echo "  checking $expected"
+            grep -qF "$expected" <<<"$layout"
+          done
+          echo "Verifying PKGBUILD provides/conflicts..."
+          pkginfo="$(bsdtar -xOqf "$pkg" .PKGINFO)"
+          grep -q '^provides = libfprint=' <<<"$pkginfo"
+          grep -q '^provides = libfprint-2.so=' <<<"$pkginfo"
+          grep -q '^conflict = libfprint$' <<<"$pkginfo"
+
+      - name: Upload Arch package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libfprint-validity-t480-arch
+          path: archbuild/out/libfprint-validity-t480-*.pkg.tar.*
+          retention-days: 14

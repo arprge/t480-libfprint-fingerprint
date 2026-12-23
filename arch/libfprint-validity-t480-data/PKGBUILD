@@ -1,0 +1,43 @@
+# Maintainer: arprge <https://github.com/arprge/t480-libfprint-fingerprint>
+# Standalone AUR-style PKGBUILD that locally extracts and verifies the Synaptics/Lenovo
+# runtime blobs required by libfprint's validity driver (no blobs are stored in git).
+# Install with: makepkg -si
+
+pkgname=libfprint-validity-t480-data
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Locally extracted runtime firmware and data blobs for Validity 06cb:009a"
+url="https://github.com/arprge/t480-libfprint-fingerprint"
+arch=(any)
+license=(custom)
+makedepends=(
+  git
+  python
+)
+optdepends=(
+  'libfprint-validity-t480: patched libfprint driver that consumes these blobs'
+)
+options=(!strip !debug)
+source=(
+  "t480-libfprint-fingerprint::git+https://github.com/arprge/t480-libfprint-fingerprint.git#branch=main"
+)
+sha256sums=(
+  'SKIP'
+)
+
+build() {
+  rm -rf "$srcdir/validity-data"
+  python3 "$srcdir/t480-libfprint-fingerprint/scripts/extract-validity-data.py" \
+    --fetch --fetch-firmware --output "$srcdir/validity-data"
+  python3 "$srcdir/t480-libfprint-fingerprint/scripts/extract-validity-data.py" \
+    --verify --output "$srcdir/validity-data"
+}
+
+package() {
+  install -d "$pkgdir/usr/share/libfprint/validity"
+  cp -a "$srcdir/validity-data/." "$pkgdir/usr/share/libfprint/validity/"
+  find "$pkgdir/usr/share/libfprint/validity" -type f -exec chmod 0644 {} +
+  find "$pkgdir/usr/share/libfprint/validity" -type d -exec chmod 0755 {} +
+}
+
+# vim:set sw=2 sts=-1 et:

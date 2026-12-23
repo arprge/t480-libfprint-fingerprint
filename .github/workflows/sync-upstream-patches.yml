@@ -142,9 +142,42 @@ jobs:
           "$tools_dir/bin/moss" inspect --check stonebuild/out/libfprint-*.stone
           sudo rm -rf stonebuild
 
+  verify-arch:
+    name: Verify on Arch Linux
+    needs: fetch
+    if: needs.fetch.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+
+    steps:
+      - name: Initialize Arch build environment
+        run: |
+          pacman-key --init
+          pacman -Syu --noconfirm --needed git curl python sudo
+          useradd -m builder
+          printf 'builder ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download updated patches
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-patches
+          path: patches
+
+      - name: Verify patches and build patched Arch package
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su -s /usr/bin/bash builder -c "cd '$GITHUB_WORKSPACE' && ./scripts/update-patches.sh --check --target arch && ./scripts/build-pkg.sh --install-deps"
+          rm -rf "$GITHUB_WORKSPACE/archbuild"
+
   merge-sync:
     name: Open and auto-merge verified sync PR
-    needs: [fetch, verify-fedora, verify-aerynos]
+    needs: [fetch, verify-fedora, verify-aerynos, verify-arch]
     if: needs.fetch.outputs.changed == 'true'
     runs-on: ubuntu-latest
 
@@ -171,7 +204,7 @@ jobs:
             - [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626)
             - [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint)
 
-            Verified on both Fedora (`update-patches.sh --check` + `rpmbuild -bb`) and AerynOS (`build-stone.sh` + `meson test` + `moss inspect --check`).
+            Verified on Fedora (`update-patches.sh --check` + `rpmbuild -bb`), AerynOS (`build-stone.sh` + `meson test` + `moss inspect --check`), and Arch Linux (`update-patches.sh --check --target arch` + `build-pkg.sh` / `makepkg`).
 
       - name: Auto-merge verified sync PR
         if: steps.pr.outputs.pull-request-number != ''

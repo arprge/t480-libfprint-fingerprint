@@ -1,0 +1,89 @@
+# Maintainer: arprge <https://github.com/arprge/t480-libfprint-fingerprint>
+# Standalone AUR-style PKGBUILD for Arch Linux (and derivatives).
+# Install with: makepkg -si
+# Pair with arch/libfprint-validity-t480-data for the locally extracted runtime blobs.
+
+pkgname=libfprint-validity-t480
+pkgver=1.94.100
+pkgrel=1
+pkgdesc="Library for fingerprint readers (with Validity 06cb:009a MR !626 + T480 fixes)"
+url="https://github.com/arprge/t480-libfprint-fingerprint"
+arch=(x86_64)
+license=(LGPL-2.1-or-later)
+depends=(
+  libgcc
+  glib2
+  glibc
+  libgudev
+  libgusb
+  openssl
+  pixman
+)
+makedepends=(
+  git
+  glib2-devel
+  gobject-introspection
+  gtk-doc
+  meson
+  python-cairo
+  python-gobject
+  systemd
+)
+checkdepends=(
+  cairo
+  umockdev
+)
+optdepends=(
+  'libfprint-validity-t480-data: locally extracted Validity 06cb:009a firmware and constants'
+)
+provides=(
+  "libfprint=$pkgver"
+  libfprint-2.so
+)
+conflicts=(libfprint)
+groups=(fprint)
+options=(!debug)
+source=(
+  "libfprint::git+https://gitlab.freedesktop.org/libfprint/libfprint.git#tag=v$pkgver"
+  "t480-libfprint-fingerprint::git+https://github.com/arprge/t480-libfprint-fingerprint.git#branch=main"
+)
+sha256sums=(
+  'SKIP'
+  'SKIP'
+)
+
+prepare() {
+  cd libfprint
+  git apply "$srcdir/t480-libfprint-fingerprint/patches/0001-libfprint-mr626-validity.patch"
+  git apply "$srcdir/t480-libfprint-fingerprint/patches/0002-libfprint-mr626-validity-t480.patch"
+  git apply "$srcdir/t480-libfprint-fingerprint/patches/0003-validity-fast-probe.patch"
+  git apply "$srcdir/t480-libfprint-fingerprint/patches/0004-validity-verify-retry-ux.patch"
+}
+
+build() {
+  local meson_options=(
+    # Add virtual drivers for integration tests (e.g. in fprintd)
+    -D drivers=all
+
+    -D installed-tests=false
+  )
+
+  arch-meson libfprint build "${meson_options[@]}"
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+
+  # S3 suspend/resume wake fixes for Synaptics 06cb:009a
+  local sysdir="$srcdir/t480-libfprint-fingerprint/system"
+  install -Dm0644 "$sysdir/61-validity-no-persist.rules" "$pkgdir/usr/lib/udev/rules.d/61-validity-no-persist.rules"
+  install -Dm0755 "$sysdir/fprintd-reset" "$pkgdir/usr/lib/systemd/system-sleep/fprintd-reset"
+  install -Dm0644 "$sysdir/10-wait-usb.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/10-wait-usb.conf"
+}
+
+# vim:set sw=2 sts=-1 et:

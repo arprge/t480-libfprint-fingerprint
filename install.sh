@@ -1,12 +1,13 @@
 #!/usr/bin/bash
 set -euo pipefail
 
-# Install patched libfprint + native fprintd + S3 suspend/resume fixes on Fedora or AerynOS.
-# Run as a normal user (uses sudo for privileged steps) or as root.
+# Install patched libfprint + native fprintd + S3 suspend/resume fixes on Fedora, AerynOS, or Arch Linux.
+# Run as a normal user (uses sudo for privileged steps) or as root (Fedora/AerynOS only).
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 TOPDIR="${RPMBUILD_TOPDIR:-$ROOT_DIR/rpmbuild}"
 STONE_TOPDIR="${STONEBUILD_TOPDIR:-$ROOT_DIR/stonebuild}"
+ARCH_TOPDIR="${ARCHBUILD_TOPDIR:-$ROOT_DIR/archbuild}"
 
 readonly VALIDITY_DATA_DIR="/usr/share/libfprint/validity"
 readonly USB_VENDOR="06cb"
@@ -21,6 +22,10 @@ readonly AERYNOS_REPO_NAME="t480-libfprint"
 readonly AERYNOS_REPO_PRIORITY="100"
 readonly PAM_MANAGED_MARKER="# Managed by t480-libfprint-fingerprint"
 readonly AERYNOS_RESUME_UNIT="/etc/systemd/system/fprintd-resume-reset.service"
+
+# Arch Linux package identifiers
+readonly ARCH_PKGNAME="libfprint-validity-t480"
+readonly ARCH_DATA_PKGNAME="libfprint-validity-t480-data"
 
 # shellcheck source=scripts/lib-aerynos.sh
 source "$ROOT_DIR/scripts/lib-aerynos.sh"
@@ -43,6 +48,7 @@ DNF=""
 DNF_IS_DNF5=0
 FEDORA_VER="?"
 AERYNOS_VER="?"
+ARCH_NAME="Arch Linux"
 HAS_SYSTEM_MODEL=0
 CUR_LIBFPRINT="not installed"
 DATA_READY=0
@@ -91,12 +97,12 @@ usage() {
     cat <<EOF
 Usage: ${0##*/} [OPTIONS]
 
-Supports Fedora (RPM/dnf) and AerynOS (.stone/moss).
+Supports Fedora (RPM/dnf), AerynOS (.stone/moss), and Arch Linux (PKGBUILD/pacman).
 
 Options:
-  --install-deps      Install build dependencies before building (Fedora: dnf builddep; AerynOS: boulder/curl/git/python3)
-  --skip-build        Skip building packages (use already-built RPMs in rpmbuild/RPMS/ or .stones in stonebuild/out/)
-  --keep-build        Keep local rpmbuild/ or stonebuild/ directory after installation
+  --install-deps      Install build dependencies before building (Fedora: dnf builddep; AerynOS: boulder/curl/git/python3; Arch: base-devel/makepkg -s)
+  --skip-build        Skip building packages (use already-built RPMs in rpmbuild/RPMS/, .stones in stonebuild/out/, or .pkg.tar.* in archbuild/out/)
+  --keep-build        Keep local rpmbuild/, stonebuild/, or archbuild/ directory after installation
   --skip-data         Skip extracting/installing ${VALIDITY_DATA_DIR}/ blobs
   --no-wake-fixes     Skip installing S3 suspend/resume udev & systemd hooks
   --wake-fixes-only   Only install/update S3 wake fixes (skip package build/install & data)
@@ -174,9 +180,21 @@ detect_distro() {
         return 0
     fi
 
+    if [[ "$os_id" == "arch" || "$os_id" == "archarm" || "$os_id" == "cachyos" || "$os_id" == "endeavouros" || "$os_id" == "manjaro" || "$os_id" == "garuda" || " $os_id_like " == *" arch "* ]]; then
+        DISTRO="arch"
+        local pretty_name=""
+        pretty_name="$(parse_os_release_field "$os_file" "NAME")"
+        [[ -n "$pretty_name" ]] && ARCH_NAME="$pretty_name"
+        return 0
+    fi
+
     if [[ -z "${T480_OS_RELEASE:-}" ]]; then
         if command -v moss >/dev/null 2>&1 && [[ -f /usr/lib/os-info/os/AerynOS.json ]]; then
             DISTRO="aerynos"
+            return 0
+        fi
+        if command -v pacman >/dev/null 2>&1; then
+            DISTRO="arch"
             return 0
         fi
         if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
@@ -185,7 +203,7 @@ detect_distro() {
         fi
     fi
 
-    ui_err "Unsupported distribution (detected ID='${os_id:-unknown}'). Supported: Fedora and AerynOS."
+    ui_err "Unsupported distribution (detected ID='${os_id:-unknown}'). Supported: Fedora, AerynOS, and Arch Linux."
     exit 1
 }
 
@@ -203,6 +221,15 @@ require_runtime_tools() {
         fi
         if [[ "${DNF##*/}" == "dnf5" ]]; then
             DNF_IS_DNF5=1
+        fi
+    elif [[ "$DISTRO" == "arch" ]]; then
+        if ! command -v pacman >/dev/null 2>&1; then
+            ui_err "pacman was not found. This path targets Arch Linux."
+            exit 1
+        fi
+        if (( ! WAKE_FIXES_ONLY && ! SKIP_BUILD && EUID == 0 )); then
+            ui_err "On Arch Linux, run ${0##*/} as a normal user (makepkg refuses to run as root; sudo will be used for pacman)."
+            exit 1
         fi
     else
         if ! command -v moss >/dev/null 2>&1; then
@@ -244,6 +271,16 @@ preflight_check() {
                 FEDORA_VER="$raw_ver"
             fi
             CUR_LIBFPRINT="$(rpm -q libfprint 2>/dev/null || printf '%s' "not installed")"
+        fi
+        if validity_data_ready "$VALIDITY_DATA_DIR"; then
+            DATA_READY=1
+        fi
+    elif [[ "$DISTRO" == "arch" ]]; then
+        if command -v pacman >/dev/null 2>&1; then
+            CUR_LIBFPRINT="$(pacman -Q "$ARCH_PKGNAME" 2>/dev/null || pacman -Q libfprint 2>/dev/null || printf '%s' "not installed")"
+            if pacman -Q "$ARCH_DATA_PKGNAME" >/dev/null 2>&1; then
+                DATA_PKG_READY=1
+            fi
         fi
         if validity_data_ready "$VALIDITY_DATA_DIR"; then
             DATA_READY=1
@@ -414,9 +451,77 @@ print_plan_aerynos() {
     fi
 }
 
+print_plan_arch() {
+    ui_header "t480-libfprint-fingerprint — Installer (${ARCH_NAME})"
+    printf "  %sTarget device:%s  Synaptics %s:%s (Metallica MIS)\n" \
+        "${C_DIM}" "${C_RESET}" "$USB_VENDOR" "$USB_PRODUCT"
+    printf "  %sCurrent pkg:%s    %s\n\n" "${C_DIM}" "${C_RESET}" "$CUR_LIBFPRINT"
+
+    if (( WAKE_FIXES_ONLY )); then
+        ui_plan "CLEAN"  "Remove any old or experimental udev/systemd wake overrides"
+        ui_plan "WRITE"  "Install the 3 suspend/resume fixes:"
+        ui_sub  "/etc/udev/rules.d/61-validity-no-persist.rules   (re-enumerate USB on wake)"
+        ui_sub  "/usr/lib/systemd/system-sleep/fprintd-reset         (clear stale fprintd on wake)"
+        ui_sub  "/etc/systemd/system/fprintd.service.d/10-wait-usb.conf (wait for sensor after wake)"
+        ui_plan "RELOAD" "Reload systemd & udev, re-trigger ${USB_VENDOR}:${USB_PRODUCT}, and restart fprintd if running"
+        return 0
+    fi
+
+    if (( ! SKIP_BUILD )); then
+        ui_plan "BUILD" "Fetch Arch's libfprint PKGBUILD and build ${ARCH_PKGNAME} via makepkg"
+        ui_sub  "Adds Validity ${USB_VENDOR}:${USB_PRODUCT} driver (MR !626), T480 fixes, and fast probe"
+        if (( INSTALL_DEPS )); then
+            ui_sub "Installs base-devel/curl/git/python via pacman and makedepends via makepkg -s"
+        fi
+    else
+        ui_plan "USE"   "Use already-built .pkg.tar.* package(s) from ${ARCH_TOPDIR}/out/"
+    fi
+
+    ui_plan "PKG"   "Install ${ARCH_PKGNAME} (provides/conflicts libfprint) + stock fprintd via pacman"
+
+    if (( ! SKIP_WAKE_FIXES )); then
+        if (( ! SKIP_BUILD )); then
+            ui_plan "WAKE" "Bundle S3 suspend/resume fixes inside ${ARCH_PKGNAME} (owned by pacman):"
+        else
+            ui_plan "WAKE" "Ensure S3 suspend/resume fixes are active (via package or /etc/)"
+        fi
+        ui_sub  "/usr/lib/udev/rules.d/61-validity-no-persist.rules   (re-enumerate USB on wake)"
+        ui_sub  "/usr/lib/systemd/system-sleep/fprintd-reset         (clear stale fprintd on wake)"
+        ui_sub  "/usr/lib/systemd/system/fprintd.service.d/10-wait-usb.conf (wait for sensor after wake)"
+    else
+        ui_plan "SKIP"  "Skip S3 suspend/resume fixes (--no-wake-fixes)"
+    fi
+
+    if (( PAM_READY )); then
+        ui_plan "PAM"   "PAM fingerprint auth for sudo already configured"
+    else
+        ui_plan "PAM"   "Add pam_fprintd.so to /etc/pam.d/sudo (& /etc/pam.d/polkit-1 if unmanaged)"
+    fi
+
+    if (( SKIP_VERSIONLOCK )); then
+        ui_plan "NOTE"  "--no-versionlock ignored on Arch (${ARCH_PKGNAME} provides/conflicts libfprint)"
+    fi
+
+    if (( SKIP_DATA )); then
+        ui_plan "SKIP"  "Skip Synaptics/Lenovo blob packaging (--skip-data)"
+    elif (( DATA_PKG_READY && DATA_READY )); then
+        ui_plan "DATA"  "${ARCH_DATA_PKGNAME} already installed and verified in ${VALIDITY_DATA_DIR}/"
+    else
+        ui_plan "DATA"  "Download, verify, and package blobs -> ${ARCH_DATA_PKGNAME} (owned by pacman)"
+    fi
+
+    if (( INIT_SENSOR )); then
+        ui_plan "GATE"  "Temporarily allow sensor flash writes to pair a fresh reader, then re-lock"
+    else
+        ui_plan "GATE"  "Keep sensor flash writes locked (preserves your existing pairing)"
+    fi
+}
+
 print_plan() {
     if [[ "$DISTRO" == "fedora" ]]; then
         print_plan_fedora
+    elif [[ "$DISTRO" == "arch" ]]; then
+        print_plan_arch
     else
         print_plan_aerynos
     fi
@@ -724,6 +829,140 @@ step_install_aerynos_packages() {
     ui_ok "Installed $(moss_installed_pkg libfprint || printf '%s' "${main_stone##*/}")"
 }
 
+find_newest_arch_pkg() {
+    local pkg_dir="$1"
+    local prefix="$2"
+    local had_nullglob=0
+    local candidate=""
+    local newest=""
+
+    [[ -d "$pkg_dir" ]] || return 1
+
+    if shopt -q nullglob; then
+        had_nullglob=1
+    fi
+    shopt -s nullglob
+
+    for candidate in "$pkg_dir"/"${prefix}"-[0-9]*.pkg.tar.*; do
+        case "${candidate##*/}" in
+            *-debug-*.pkg.tar.*|*.sig) continue ;;
+        esac
+        if [[ -z "$newest" || "$candidate" -nt "$newest" ]]; then
+            newest="$candidate"
+        fi
+    done
+
+    if (( ! had_nullglob )); then
+        shopt -u nullglob
+    fi
+
+    [[ -n "$newest" ]] || return 1
+    printf '%s\n' "$newest"
+}
+
+step_build_arch_pkg() {
+    local build_script="$ROOT_DIR/scripts/build-pkg.sh"
+    local -a build_args=()
+
+    if [[ ! -f "$build_script" ]]; then
+        ui_err "Missing build script: $build_script"
+        exit 1
+    fi
+
+    STEP=$((STEP + 1))
+    ui_step "$STEP" "$TOTAL_STEPS" "Building ${ARCH_PKGNAME} package with makepkg"
+    if (( INSTALL_DEPS )); then
+        build_args+=(--install-deps)
+    fi
+    if (( SKIP_WAKE_FIXES )); then
+        build_args+=(--no-wake-fixes)
+    fi
+    "$build_script" "${build_args[@]}"
+    ui_ok "Built ${ARCH_PKGNAME} package"
+}
+
+step_build_arch_data_pkg() {
+    local src_pkgbuild="$ROOT_DIR/arch/libfprint-validity-t480-data/PKGBUILD"
+    local data_pkg_dir="$ARCH_TOPDIR/data-pkg"
+    local data_out_dir="$ARCH_TOPDIR/data-out"
+
+    STEP=$((STEP + 1))
+    ui_step "$STEP" "$TOTAL_STEPS" "Packaging verified validity runtime data (${ARCH_DATA_PKGNAME})"
+
+    if (( SKIP_DATA )); then
+        ui_skip "Data packaging (--skip-data)"
+        return 0
+    fi
+
+    if (( DATA_PKG_READY && DATA_READY )); then
+        ui_skip "${ARCH_DATA_PKGNAME} already installed and verified"
+        return 0
+    fi
+
+    if [[ ! -f "$src_pkgbuild" ]]; then
+        ui_err "Missing data PKGBUILD: $src_pkgbuild"
+        exit 1
+    fi
+
+    rm -rf "$data_pkg_dir" "$data_out_dir"
+    mkdir -p "$data_pkg_dir" "$data_out_dir"
+
+    python3 - "$src_pkgbuild" "$data_pkg_dir/PKGBUILD" "$ROOT_DIR" "$DATA_READY" "$VALIDITY_DATA_DIR" <<'PY'
+import re, sys
+from pathlib import Path
+
+src, dst, root_dir, data_ready, data_dir = sys.argv[1:]
+text = Path(src).read_text(encoding="utf-8")
+text = re.sub(r"source=\(.*?\)\nsha256sums=\(.*?\)\n", "", text, flags=re.DOTALL)
+text = text.replace("$srcdir/t480-libfprint-fingerprint", root_dir)
+if data_ready == "1":
+    text = text.replace(
+        '--fetch --fetch-firmware --output "$srcdir/validity-data"',
+        f'--verify --output "{data_dir}"',
+    )
+    text = text.replace(
+        'cp -a "$srcdir/validity-data/."',
+        f'cp -a "{data_dir}/."',
+    )
+    text = re.sub(r"\n  python3 [^\n]*--verify --output \"\$srcdir/validity-data\"", "", text)
+Path(dst).write_text(text, encoding="utf-8")
+PY
+
+    (cd "$data_pkg_dir" && PKGDEST="$data_out_dir" makepkg -f --noconfirm)
+    ui_ok "Built ${ARCH_DATA_PKGNAME} package"
+}
+
+step_install_arch_packages() {
+    local main_pkg=""
+    local data_pkg=""
+    local -a local_pkgs=()
+
+    main_pkg="$(find_newest_arch_pkg "$ARCH_TOPDIR/out" "$ARCH_PKGNAME" || true)"
+    if [[ -z "$main_pkg" || ! -f "$main_pkg" ]]; then
+        ui_err "Could not find built ${ARCH_PKGNAME} package in $ARCH_TOPDIR/out"
+        exit 1
+    fi
+    local_pkgs+=("$main_pkg")
+
+    if (( ! SKIP_DATA && !(DATA_PKG_READY && DATA_READY) )); then
+        data_pkg="$(find_newest_arch_pkg "$ARCH_TOPDIR/data-out" "$ARCH_DATA_PKGNAME" || true)"
+        if [[ -n "$data_pkg" && -f "$data_pkg" ]]; then
+            local_pkgs+=("$data_pkg")
+        fi
+    fi
+
+    STEP=$((STEP + 1))
+    ui_step "$STEP" "$TOTAL_STEPS" "Installing ${main_pkg##*/} + fprintd via pacman"
+    local -a pacman_u_args=(pacman -U --ask 4 --noconfirm)
+    if (( ! SKIP_DATA && DATA_READY && ! DATA_PKG_READY && ${#local_pkgs[@]} > 1 )); then
+        pacman_u_args+=(--overwrite "${VALIDITY_DATA_DIR}/*")
+    fi
+    # --ask 4 auto-confirms replacing conflicting stock 'libfprint' with our provider atomically.
+    run_root "${pacman_u_args[@]}" "${local_pkgs[@]}"
+    run_root pacman -S --needed --noconfirm fprintd
+    ui_ok "Installed $(pacman -Q "$ARCH_PKGNAME" 2>/dev/null || printf '%s' "${main_pkg##*/}")"
+}
+
 step_wake_fixes() {
     STEP=$((STEP + 1))
     ui_step "$STEP" "$TOTAL_STEPS" "Applying S3 suspend/resume fixes"
@@ -747,6 +986,8 @@ step_wake_fixes() {
         fi
         if [[ "$DISTRO" == "fedora" ]]; then
             ui_ok "Wake fixes active via RPM (/usr/lib/); removed legacy /etc/ overrides"
+        elif [[ "$DISTRO" == "arch" ]]; then
+            ui_ok "Wake fixes active via pacman package (/usr/lib/); removed legacy /etc/ overrides"
         else
             ui_ok "Wake fixes active via .stone (/usr/lib/); removed legacy /etc/ overrides"
         fi
@@ -755,7 +996,7 @@ step_wake_fixes() {
             /etc/udev/rules.d/61-validity-no-persist.rules
         run_root install -Dm0644 "$ROOT_DIR/system/10-wait-usb.conf" \
             /etc/systemd/system/fprintd.service.d/10-wait-usb.conf
-        if [[ "$DISTRO" == "fedora" ]]; then
+        if [[ "$DISTRO" == "fedora" || "$DISTRO" == "arch" ]]; then
             run_root install -Dm0755 "$ROOT_DIR/system/fprintd-reset" \
                 /usr/lib/systemd/system-sleep/fprintd-reset
             ui_ok "Installed wake fixes into /etc/ and /usr/lib/systemd/system-sleep/"
@@ -856,6 +1097,71 @@ step_pam_aerynos() {
     ui_ok "GDM & KDE fingerprint PAM configs are shipped natively by AerynOS"
 }
 
+insert_arch_pam_fprintd() {
+    local src_file="$1"
+    local dst_file="$2"
+    local tmp_file=""
+    tmp_file="$(mktemp)"
+    if ! python3 - "$src_file" "$PAM_MANAGED_MARKER" > "$tmp_file" <<'PY'
+import re, sys
+from pathlib import Path
+
+src, marker = Path(sys.argv[1]), sys.argv[2]
+lines = src.read_text(encoding="utf-8").splitlines(keepends=True)
+snippet = [
+    f"{marker} (safe to remove via uninstall.sh)\n",
+    "auth       sufficient pam_fprintd.so\n",
+]
+
+out = []
+inserted = False
+for line in lines:
+    if not inserted and re.match(r"^\s*-?auth\b", line):
+        out.extend(snippet)
+        inserted = True
+    out.append(line)
+
+if not inserted:
+    out.extend(snippet)
+
+sys.stdout.write("".join(out))
+PY
+    then
+        rm -f "$tmp_file"
+        return 1
+    fi
+    run_root install -Dm0644 "$tmp_file" "$dst_file"
+    rm -f "$tmp_file"
+}
+
+step_pam_arch() {
+    STEP=$((STEP + 1))
+    ui_step "$STEP" "$TOTAL_STEPS" "Configuring PAM for sudo & polkit"
+
+    if [[ -f /etc/pam.d/sudo ]]; then
+        if grep -q "pam_fprintd\.so" /etc/pam.d/sudo; then
+            ui_skip "/etc/pam.d/sudo already enables pam_fprintd.so"
+        else
+            insert_arch_pam_fprintd /etc/pam.d/sudo /etc/pam.d/sudo
+            ui_ok "Added pam_fprintd.so to /etc/pam.d/sudo"
+        fi
+    else
+        ui_warn "/etc/pam.d/sudo not found; add 'auth sufficient pam_fprintd.so' manually"
+    fi
+
+    if [[ -f /etc/pam.d/polkit-1 ]]; then
+        if grep -q "pam_fprintd\.so" /etc/pam.d/polkit-1; then
+            ui_skip "/etc/pam.d/polkit-1 already enables pam_fprintd.so"
+        else
+            ui_warn "/etc/pam.d/polkit-1 has custom configuration; leaving untouched."
+            ui_warn "To enable fingerprint auth there, add 'auth sufficient pam_fprintd.so' before 'auth include system-auth'."
+        fi
+    elif [[ -f /usr/lib/pam.d/polkit-1 ]]; then
+        insert_arch_pam_fprintd /usr/lib/pam.d/polkit-1 /etc/pam.d/polkit-1
+        ui_ok "Created /etc/pam.d/polkit-1 with pam_fprintd.so"
+    fi
+}
+
 step_runtime_data() {
     STEP=$((STEP + 1))
     ui_step "$STEP" "$TOTAL_STEPS" "Checking validity runtime data"
@@ -915,6 +1221,8 @@ print_summary() {
     ui_header "Installation Complete"
     if [[ "$DISTRO" == "fedora" ]]; then
         printf "  %sInstalled:%s  %s\n" "${C_DIM}" "${C_RESET}" "$(rpm -q libfprint 2>/dev/null || printf '%s' "unknown")"
+    elif [[ "$DISTRO" == "arch" ]]; then
+        printf "  %sInstalled:%s  %s\n" "${C_DIM}" "${C_RESET}" "$(pacman -Q "$ARCH_PKGNAME" 2>/dev/null || printf '%s' "unknown")"
     else
         printf "  %sInstalled:%s  %s\n" "${C_DIM}" "${C_RESET}" "$(moss_installed_pkg libfprint || printf '%s' "pending system-model sync")"
     fi
@@ -926,11 +1234,15 @@ cleanup_build_artifacts() {
     if (( ! SKIP_BUILD && ! KEEP_BUILD )); then
         if [[ "$DISTRO" == "fedora" ]]; then
             rm -rf "$TOPDIR"
+        elif [[ "$DISTRO" == "arch" ]]; then
+            rm -rf "$ARCH_TOPDIR"
         else
             rm -rf "$STONE_TOPDIR"
         fi
     elif [[ "$DISTRO" == "aerynos" ]]; then
         rm -rf "$STONE_TOPDIR/data-out"
+    elif [[ "$DISTRO" == "arch" ]]; then
+        rm -rf "$ARCH_TOPDIR/data-out"
     fi
 }
 
@@ -971,6 +1283,30 @@ main() {
         fi
         step_pam_and_lock
         step_runtime_data
+        if (( INIT_SENSOR )); then
+            step_init_sensor
+        fi
+    elif [[ "$DISTRO" == "arch" ]]; then
+        TOTAL_STEPS=3 # data-pkg + pkg install + pam
+        if (( ! SKIP_BUILD )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
+        if (( ! SKIP_WAKE_FIXES )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
+        if (( INIT_SENSOR )); then
+            TOTAL_STEPS=$((TOTAL_STEPS + 1))
+        fi
+
+        if (( ! SKIP_BUILD )); then
+            step_build_arch_pkg
+        fi
+        step_build_arch_data_pkg
+        step_install_arch_packages
+        if (( ! SKIP_WAKE_FIXES )); then
+            step_wake_fixes
+        fi
+        step_pam_arch
         if (( INIT_SENSOR )); then
             step_init_sensor
         fi

@@ -4,6 +4,8 @@ None of the files in `/usr/share/libfprint/validity/` are stored in this repo, a
 
 On **AerynOS**, because `moss` atomically swaps `/usr` on every transaction, `install.sh` extracts and verifies the blobs in a temporary directory and packages them into a local `libfprint-validity-data` `.stone` package so `/usr/share/libfprint/validity/` stays managed by `moss` and survives system updates without leaving duplicate blob copies on disk.
 
+On **Arch Linux**, `install.sh` (or `arch/libfprint-validity-t480-data/PKGBUILD`) similarly packages the locally extracted and verified blobs into `libfprint-validity-t480-data` so `/usr/share/libfprint/validity/` is owned and cleanly removed by `pacman`.
+
 ## Where they come from
 
 1. **11 `.bin` files** — extracted as plain text (never imported or executed) from [`uunicorn/python-validity`](https://github.com/uunicorn/python-validity):

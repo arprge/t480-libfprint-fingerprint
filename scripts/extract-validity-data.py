@@ -23,6 +23,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zlib
 from binascii import unhexlify
@@ -69,9 +71,10 @@ def write_signed(root: Path, rel_path: str, payload: bytes) -> None:
     expected_sha256 = EXPECTED_OUTPUT_SHA256.get(rel_path)
     if expected_sha256 and actual_sha256 != expected_sha256:
         raise RuntimeError(
-            f"Generated {rel_path} SHA-256 mismatch!\n"
-            f"  expected: {expected_sha256}\n"
-            f"  got:      {actual_sha256}"
+            f"Checksum mismatch for generated file '{rel_path}' "
+            "(upstream python-validity source may have changed).\n"
+            f"  expected SHA-256: {expected_sha256}\n"
+            f"  actual   SHA-256: {actual_sha256}"
         )
     path.write_bytes(blob)
     print(f"  wrote {path} ({len(payload)} B + 32 B HMAC, SHA-256 OK)")
@@ -111,17 +114,29 @@ def extract_unhex(source: str, var_name: str) -> bytes:
     pattern = rf"{re.escape(var_name)}\s*=\s*unhex\(\s*(['\"]{{3}})(.*?)\1\s*\)"
     match = re.search(pattern, source, re.DOTALL)
     if not match:
-        raise ValueError(f"Could not find {var_name} = unhex(...) in source")
+        raise ValueError(
+            f"Could not find '{var_name} = unhex(...)' in validitysensor source "
+            "(the upstream file format may have changed)."
+        )
     cleaned = re.sub(r"\s+", "", match.group(2))
-    return unhexlify(cleaned)
+    try:
+        return unhexlify(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"Invalid hexadecimal data in '{var_name}': {exc}") from None
 
 
 def extract_unhexlify(source: str, var_name: str) -> bytes:
     pattern = rf"{re.escape(var_name)}\s*=\s*unhexlify\(\s*['\"]([0-9a-fA-F]+)['\"]\s*\)"
     match = re.search(pattern, source)
     if not match:
-        raise ValueError(f"Could not find {var_name} = unhexlify(...) in source")
-    return unhexlify(match.group(1))
+        raise ValueError(
+            f"Could not find '{var_name} = unhexlify(...)' in validitysensor source "
+            "(the upstream file format may have changed)."
+        )
+    try:
+        return unhexlify(match.group(1))
+    except ValueError as exc:
+        raise ValueError(f"Invalid hexadecimal data in '{var_name}': {exc}") from None
 
 
 def extract_fw_pubkey(tls_source: str) -> tuple[bytes, bytes]:
@@ -132,20 +147,57 @@ def extract_fw_pubkey(tls_source: str) -> tuple[bytes, bytes]:
     )
     match = re.search(pattern, tls_source, re.DOTALL)
     if not match:
-        raise ValueError("Could not find fwpub = ec.EllipticCurvePublicNumbers(x, y, ...) in tls.py")
+        raise ValueError(
+            "Could not find 'fwpub = ec.EllipticCurvePublicNumbers(x, y, ...)' in tls.py "
+            "(the upstream file format may have changed)."
+        )
     x = int(match.group(1), 16).to_bytes(32, "little")
     y = int(match.group(2), 16).to_bytes(32, "little")
     return x, y
 
 
-def fetch_url(url: str, referer: str | None = None) -> bytes:
+def fetch_url(url: str, referer: str | None = None, retries: int = 3) -> bytes:
     if not url.startswith("https://"):
-        raise ValueError(f"Refusing non-HTTPS URL: {url}")
+        raise ValueError(f"Refusing to download from non-HTTPS URL: {url}")
+
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; U; Linux)"})
     if referer:
         req.add_header("Referer", referer)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return resp.read()
+
+    last_error = ""
+    for attempt in range(1, retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                chunks: list[bytes] = []
+                while chunk := resp.read(65536):
+                    chunks.append(chunk)
+                return b"".join(chunks)
+        except urllib.error.HTTPError as exc:
+            last_error = f"server returned HTTP {exc.code} ({exc.reason})"
+            if 400 <= exc.code < 500 and exc.code not in (408, 429):
+                break
+        except (TimeoutError, urllib.error.URLError, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            if isinstance(reason, TimeoutError):
+                last_error = "connection timed out"
+            else:
+                last_error = f"network error: {reason}"
+
+        if attempt < retries:
+            wait_s = attempt * 2
+            print(
+                f"  warning: download failed ({last_error}); retrying in {wait_s}s "
+                f"(attempt {attempt + 1}/{retries})...",
+                file=sys.stderr,
+            )
+            time.sleep(wait_s)
+
+    hint = ""
+    if url == LENOVO_DRIVER_URL:
+        hint = f"\nYou can retry later or pass a local copy with --fwext /path/to/{FWEXT_NAME}."
+    raise RuntimeError(
+        f"Failed to download {url} after {attempt} attempt(s): {last_error}.{hint}"
+    )
 
 
 def load_sources(explicit: Path | None, fetch: bool) -> tuple[str, str, str]:
@@ -171,7 +223,11 @@ def load_sources(explicit: Path | None, fetch: bool) -> tuple[str, str, str]:
             candidates.append(base)
 
     for cand in candidates:
-        if (cand / "blobs_9a.py").is_file() and (cand / "tls.py").is_file():
+        if (
+            (cand / "blobs_9a.py").is_file()
+            and (cand / "tls.py").is_file()
+            and (cand / "init_flash.py").is_file()
+        ):
             print(f"==> Reading validitysensor sources from {cand}...")
             return (
                 (cand / "blobs_9a.py").read_text(encoding="utf-8"),
@@ -301,9 +357,10 @@ def fetch_and_extract_firmware(output_dir: Path) -> None:
     actual_sha512 = hashlib.sha512(data).hexdigest()
     if actual_sha512 != LENOVO_DRIVER_SHA512:
         raise RuntimeError(
-            f"SHA-512 mismatch for Lenovo driver!\n"
-            f"  expected: {LENOVO_DRIVER_SHA512}\n"
-            f"  got:      {actual_sha512}"
+            "Downloaded Lenovo driver failed SHA-512 verification "
+            "(the download may be corrupted or Lenovo updated the archive).\n"
+            f"  expected SHA-512: {LENOVO_DRIVER_SHA512}\n"
+            f"  actual   SHA-512: {actual_sha512}"
         )
 
     if shutil.which("innoextract"):
@@ -312,36 +369,49 @@ def fetch_and_extract_firmware(output_dir: Path) -> None:
             exe_path = tmp_path / "nz3gf07w.exe"
             exe_path.write_bytes(data)
 
-            subprocess.run(
-                [
-                    "innoextract",
-                    "--silent",
-                    "--output-dir",
-                    str(tmp_path),
-                    "--include",
-                    FWEXT_NAME,
-                    "--collisions",
-                    "overwrite",
-                    str(exe_path),
-                ],
-                check=True,
-            )
+            try:
+                subprocess.run(
+                    [
+                        "innoextract",
+                        "--silent",
+                        "--output-dir",
+                        str(tmp_path),
+                        "--include",
+                        FWEXT_NAME,
+                        "--collisions",
+                        "overwrite",
+                        str(exe_path),
+                    ],
+                    check=True,
+                )
+            except subprocess.CalledProcessError as exc:
+                raise RuntimeError(
+                    f"innoextract failed with exit code {exc.returncode} while extracting "
+                    f"{FWEXT_NAME} from the Lenovo driver archive."
+                ) from None
 
             matches = list(tmp_path.rglob(FWEXT_NAME))
             if not matches:
-                raise RuntimeError(f"Could not find {FWEXT_NAME} inside Lenovo driver archive")
+                raise RuntimeError(
+                    f"Could not find '{FWEXT_NAME}' inside the Lenovo driver archive."
+                )
 
             fw_bytes = matches[0].read_bytes()
     else:
         print("  innoextract not found; using built-in pure-Python Inno Setup extractor...")
-        fw_bytes = _extract_fwext_python(data)
+        try:
+            fw_bytes = _extract_fwext_python(data)
+        except (lzma.LZMAError, struct.error) as exc:
+            raise RuntimeError(
+                f"Failed to decompress the Lenovo driver archive: {exc}."
+            ) from None
 
     actual_sha256 = hashlib.sha256(fw_bytes).hexdigest()
     if actual_sha256 != FWEXT_SHA256:
         raise RuntimeError(
-            f"SHA-256 mismatch for {FWEXT_NAME}!\n"
-            f"  expected: {FWEXT_SHA256}\n"
-            f"  got:      {actual_sha256}"
+            f"Extracted firmware '{FWEXT_NAME}' failed SHA-256 verification.\n"
+            f"  expected SHA-256: {FWEXT_SHA256}\n"
+            f"  actual   SHA-256: {actual_sha256}"
         )
 
     dst = output_dir / FWEXT_NAME
@@ -452,4 +522,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (FileNotFoundError, ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)

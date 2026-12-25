@@ -1,6 +1,6 @@
 # t480-libfprint-fingerprint
 
-Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fingerprint reader on **Fedora**, **AerynOS**, and **Arch Linux** (tested on ThinkPad T480; should work on T480s, X1C6, X280, T580, etc.).
+Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fingerprint reader on **Fedora**, **AerynOS**, and **Arch Linux** (tested on ThinkPad T480 using fedora and arch(btw); should work on T480s, X1C6, X280, T580, etc.).
 
 Didn't like running `python-validity` + `open-fprintd` as a background Python daemon, so this packages [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) + [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint) + a fast-probe patch (`0003-validity-fast-probe.patch`) and S3 wake fixes into native RPM, `.stone`, and pacman packages. `fprintd` runs only on demand over D-Bus and the sensor sleeps/wakes with the laptop.
 

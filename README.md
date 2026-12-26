@@ -2,7 +2,7 @@
 
 Native `libfprint` + stock `fprintd` packaging for the Synaptics `06cb:009a` fingerprint reader on **Fedora**, **AerynOS**, and **Arch Linux** (tested on ThinkPad T480 using fedora and arch(btw); should work on T480s, X1C6, X280, T580, etc.).
 
-Didn't like running `python-validity` + `open-fprintd` as a background Python daemon, so this packages [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626) + [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint) + a fast-probe patch (`0003-validity-fast-probe.patch`) and S3 wake fixes into native RPM, `.stone`, and pacman packages. `fprintd` runs only on demand over D-Bus and the sensor sleeps/wakes with the laptop.
+Didn't like running `python-validity` + `open-fprintd` as a background Python daemon, so this packages [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626), [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint), a few local reliability fixes (`patches/0003`–`0005` for fast probe, verify/enroll retries, and sensor cleanup), and S3 wake fixes into native RPM, `.stone`, and pacman packages. `fprintd` only runs on demand over D-Bus and the sensor sleeps and wakes with the laptop.
 
 No proprietary blobs are stored in this repo — they're generated and verified locally (see [`BLOBS.md`](BLOBS.md)).
 
@@ -40,11 +40,14 @@ fprintd-enroll
 fprintd-verify
 ```
 
-Coming from `python-validity` with stuck prints? Wipe just the DB slots without touching pairing:
+If you're coming from `python-validity`, reinstalling, or switching distros, old prints left on the sensor chip can make `fprintd-verify` fail with `verify-no-match` even when the reader recognizes your finger (the chip matches an old record that doesn't line up with `/var/lib/fprint/`). Wipe the DB slots without touching pairing and enroll fresh:
 
 ```bash
 sudo ./tools/clear-db.sh "$USER"
+fprintd-enroll
 ```
+
+Enroll each finger once. Don't enroll the same physical finger under two different names (for example both `right-index-finger` and `right-middle-finger`): `fprintd` blocks duplicate prints, and two slots for the same finger confuse `fprintd-verify`. For better accuracy, shift and tilt your finger slightly between taps during a single `fprintd-enroll` run.
 
 ## Wake fixes
 

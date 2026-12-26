@@ -1,0 +1,343 @@
+diff --git a/libfprint/drivers/validity/validity_enroll.c b/libfprint/drivers/validity/validity_enroll.c
+index cccdd531..28ec4532 100644
+--- a/libfprint/drivers/validity/validity_enroll.c
++++ b/libfprint/drivers/validity/validity_enroll.c
+@@ -228,8 +228,21 @@ interrupt_cb (FpiUsbTransfer *transfer,
+       if (int_type == 3 && transfer->actual_length >= 3)
+         {
+           if (!(transfer->buffer[2] & VALIDITY_INT_SCAN_COMPLETE))
+-            /* Not scan complete yet, keep waiting */
+-            goto read_again;
++            {
++              /* Capture terminated early (e.g. [03 41 03 00 40]): no
++               * scan-complete interrupt will follow, so stop capture and
++               * retry immediately instead of waiting for the 30s timeout. */
++              if (transfer->actual_length >= 5 && (transfer->buffer[4] & 0x40))
++                {
++                  fp_info ("Enroll capture ended early (0x%02x 0x%02x) -- retrying stage",
++                           transfer->buffer[1], transfer->buffer[2]);
++                  self->enroll_frame_rejected = TRUE;
++                  fpi_ssm_jump_to_state (ssm, ENROLL_CAPTURE_STOP);
++                  return;
++                }
++              /* Not scan complete yet, keep waiting */
++              goto read_again;
++            }
+           /* Scan fully complete — reset retry counter */
+           self->scan_incomplete_count = 0;
+         }
+@@ -430,7 +443,7 @@ enroll_led_on_recv (FpiSsm            *ssm,
+    * from no-finger to finger-down to establish a proper baseline.
+    * A delay would mean the finger is already on the sensor. */
+   fpi_device_report_finger_status_changes (
+-    dev, FP_FINGER_STATUS_NEEDED, FP_FINGER_STATUS_NONE);
++    dev, FP_FINGER_STATUS_NEEDED, FP_FINGER_STATUS_PRESENT);
+   fpi_ssm_next_state (ssm);
+ }
+ 
+@@ -439,9 +452,12 @@ enroll_build_capture (FpiSsm            *ssm,
+                       FpiDeviceValidity *self)
+ {
+   gsize cmd_len;
++  /* Use IDENTIFY finger-detect chunk (0x4e) + ENROLL image reconstruction (0x23)
++   * so sensors whose chunk 0x26 false-triggers on ambient capacitance enroll
++   * reliably without phantom remove-and-retry loops. */
+   guint8 *cmd = validity_capture_build_cmd_02 (&self->capture,
+                                                self->sensor.type_info,
+-                                               VALIDITY_CAPTURE_ENROLL,
++                                               VALIDITY_CAPTURE_ENROLL_IDENTIFY,
+                                                &cmd_len);
+ 
+   if (!cmd)
+@@ -544,7 +560,7 @@ enroll_wait_update_start_int (FpiSsm            *ssm,
+ 
+   fpi_usb_transfer_fill_interrupt (transfer, VALIDITY_EP_INT_IN,
+                                    VALIDITY_USB_INT_DATA_SIZE);
+-  fpi_usb_transfer_submit (transfer, 0,
++  fpi_usb_transfer_submit (transfer, 15000,
+                            fpi_device_get_cancellable (FP_DEVICE (self)),
+                            update_interrupt_cb, ssm);
+ }
+@@ -587,7 +603,7 @@ enroll_wait_update_int (FpiSsm            *ssm,
+ 
+   fpi_usb_transfer_fill_interrupt (transfer, VALIDITY_EP_INT_IN,
+                                    VALIDITY_USB_INT_DATA_SIZE);
+-  fpi_usb_transfer_submit (transfer, 0,
++  fpi_usb_transfer_submit (transfer, 15000,
+                            fpi_device_get_cancellable (FP_DEVICE (self)),
+                            update_interrupt_cb, ssm);
+ }
+@@ -637,10 +653,11 @@ enroll_append_image_read_recv (FpiSsm            *ssm,
+                                             self->cmd_response_len,
+                                             &result))
+         {
+-          /* Update template for next iteration */
+-          g_clear_pointer (&self->enroll_template, g_free);
++          /* Update template for next iteration (keep prior template if this
++           * response carried only a TID/header, avoiding NULL + stale len). */
+           if (result.template_data)
+             {
++              g_clear_pointer (&self->enroll_template, g_free);
+               self->enroll_template = g_steal_pointer (&result.template_data);
+               self->enroll_template_len = result.template_len;
+               fp_info ("  template: %zu bytes", self->enroll_template_len);
+@@ -696,7 +713,7 @@ enroll_loop_check (FpiSsm            *ssm,
+ 
+       enroll_report_retry (self);
+       fp_info ("Enrollment frame rejected -- retrying stage %u", self->enroll_stage + 1);
+-      fpi_ssm_jump_to_state (ssm, ENROLL_LED_ON);
++      fpi_ssm_jump_to_state_delayed (ssm, ENROLL_LED_ON, 300);
+       return;
+     }
+ 
+@@ -731,8 +748,8 @@ enroll_loop_check (FpiSsm            *ssm,
+       return;
+     }
+ 
+-  /* Loop back for next stage */
+-  fpi_ssm_jump_to_state (ssm, ENROLL_LED_ON);
++  /* Loop back for next stage after a brief pause so the user can lift */
++  fpi_ssm_jump_to_state_delayed (ssm, ENROLL_LED_ON, 300);
+ }
+ 
+ static void
+@@ -1549,10 +1566,17 @@ enroll_ssm_done (FpiSsm   *ssm,
+ 
+   if (error)
+     {
+-      /* Cancelled mid-capture: leave the sensor idle (capture stopped, enroll
+-       * session ended, LED off) before reporting the error. */
++      /* Leave the sensor idle (capture stopped, enroll session ended, LED off)
++       * on cancel or any non-transport failure while TLS is still healthy, so
++       * the next open does not fail calibration with status 0x0450. */
++      ValidityErrClass klass = validity_classify_error (error, TRUE);
++      gboolean should_abort =
++        g_cancellable_is_cancelled (fpi_device_get_cancellable (dev)) ||
++        klass == VALIDITY_ERR_CANCELLED ||
++        klass == VALIDITY_ERR_FATAL;
++
+       if (!self->enroll_aborting && self->tls.secure_tx &&
+-          g_cancellable_is_cancelled (fpi_device_get_cancellable (dev)))
++          !self->tls.session_broken && should_abort)
+         {
+           FpiSsm *abort_ssm;
+ 
+diff --git a/libfprint/drivers/validity/validity_tls.c b/libfprint/drivers/validity/validity_tls.c
+index e3af3912..d5d67d44 100644
+--- a/libfprint/drivers/validity/validity_tls.c
++++ b/libfprint/drivers/validity/validity_tls.c
+@@ -616,6 +616,14 @@ validity_tls_unwrap_response (ValidityTlsState *tls,
+         }
+     }
+ 
++  if (app_data->len == 0)
++    {
++      g_set_error (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_PROTO,
++                   "TLS response: no application data");
++      g_byte_array_free (app_data, TRUE);
++      return NULL;
++    }
++
+   *out_len = app_data->len;
+   return g_byte_array_free (app_data, FALSE);
+ }
+diff --git a/libfprint/drivers/validity/validity_verify.c b/libfprint/drivers/validity/validity_verify.c
+index 6f3eae61..0b868e81 100644
+--- a/libfprint/drivers/validity/validity_verify.c
++++ b/libfprint/drivers/validity/validity_verify.c
+@@ -54,6 +54,23 @@
+  * Interrupt helpers (shared with enrollment)
+  * ================================================================ */
+ 
++static guint
++verify_interrupt_timeout_ms (FpiSsm *ssm)
++{
++  switch (fpi_ssm_get_cur_state (ssm))
++    {
++    case VERIFY_WAIT_SCAN_COMPLETE:
++      return 10000;
++
++    case VERIFY_WAIT_MATCH_INT:
++      return 15000;
++
++    default:
++      /* VERIFY_WAIT_FINGER waits indefinitely for physical touch (aborted by GCancellable). */
++      return 0;
++    }
++}
++
+ static void
+ verify_interrupt_cb (FpiUsbTransfer *transfer,
+                      FpDevice       *device,
+@@ -66,6 +83,18 @@ verify_interrupt_cb (FpiUsbTransfer *transfer,
+ 
+   if (error)
+     {
++      /* If a user briefly brushes the pad and lifts before scan completion,
++       * stop capture and re-arm instead of hanging or failing the session. */
++      if (g_error_matches (error, G_USB_DEVICE_ERROR, G_USB_DEVICE_ERROR_TIMED_OUT) &&
++          fpi_ssm_get_cur_state (ssm) == VERIFY_WAIT_SCAN_COMPLETE)
++        {
++          g_error_free (error);
++          fp_info ("Verify scan incomplete (timed out) -- re-arming");
++          self->verify_recapture = TRUE;
++          fpi_ssm_jump_to_state (ssm, VERIFY_CAPTURE_STOP);
++          return;
++        }
++
+       /* A cancelled wait is reported as the cancellation it is, not as a
+        * removed device. */
+       fpi_ssm_mark_failed (ssm, error);
+@@ -118,6 +147,8 @@ verify_interrupt_cb (FpiUsbTransfer *transfer,
+     {
+       if (int_type == VALIDITY_INT_FINGER_DOWN)
+         {
++          fpi_device_report_finger_status_changes (
++            device, FP_FINGER_STATUS_PRESENT, FP_FINGER_STATUS_NEEDED);
+           fpi_ssm_next_state (ssm);
+           return;
+         }
+@@ -129,6 +160,8 @@ verify_interrupt_cb (FpiUsbTransfer *transfer,
+       if (int_type == 3 && self->sensor.device_info &&
+           validity_sensor_skips_finger_down (self->sensor.real_sensor_type))
+         {
++          fpi_device_report_finger_status_changes (
++            device, FP_FINGER_STATUS_PRESENT, FP_FINGER_STATUS_NEEDED);
+           if (transfer->actual_length >= 3 &&
+               (transfer->buffer[2] & VALIDITY_INT_SCAN_COMPLETE))
+             fpi_ssm_jump_to_state (ssm, VERIFY_GET_PRG_STATUS);
+@@ -144,11 +177,23 @@ verify_interrupt_cb (FpiUsbTransfer *transfer,
+   /* During scan wait: type 3 with scan_complete bit */
+   if (fpi_ssm_get_cur_state (ssm) == VERIFY_WAIT_SCAN_COMPLETE)
+     {
+-      if (int_type == 3 && transfer->actual_length >= 3 &&
+-          (transfer->buffer[2] & VALIDITY_INT_SCAN_COMPLETE))
++      if (int_type == 3 && transfer->actual_length >= 3)
+         {
+-          fpi_ssm_next_state (ssm);
+-          return;
++          if (transfer->buffer[2] & VALIDITY_INT_SCAN_COMPLETE)
++            {
++              fpi_ssm_next_state (ssm);
++              return;
++            }
++          /* Capture ended early without scan-complete (e.g. [03 41 03 00 40]):
++           * stop capture and re-arm immediately instead of waiting for timeout. */
++          if (transfer->actual_length >= 5 && (transfer->buffer[4] & 0x40))
++            {
++              fp_info ("Verify capture ended early (0x%02x 0x%02x) -- re-arming",
++                       transfer->buffer[1], transfer->buffer[2]);
++              self->verify_recapture = TRUE;
++              fpi_ssm_jump_to_state (ssm, VERIFY_CAPTURE_STOP);
++              return;
++            }
+         }
+       if (int_type == 3 || int_type == 0)
+         goto read_again;
+@@ -163,7 +208,7 @@ read_again:
+     FpiUsbTransfer *new_transfer = fpi_usb_transfer_new (device);
+     fpi_usb_transfer_fill_interrupt (new_transfer, VALIDITY_EP_INT_IN,
+                                      VALIDITY_USB_INT_DATA_SIZE);
+-    fpi_usb_transfer_submit (new_transfer, 0,
++    fpi_usb_transfer_submit (new_transfer, verify_interrupt_timeout_ms (ssm),
+                              fpi_device_get_cancellable (FP_DEVICE (self)),
+                              verify_interrupt_cb, ssm);
+   }
+@@ -178,10 +223,7 @@ verify_start_interrupt_wait (FpiDeviceValidity *self,
+   transfer = fpi_usb_transfer_new (FP_DEVICE (self));
+   fpi_usb_transfer_fill_interrupt (transfer, VALIDITY_EP_INT_IN,
+                                    VALIDITY_USB_INT_DATA_SIZE);
+-  /* Use no timeout (0) for finger-wait and scan-complete states,
+-   * since these wait for physical user interaction. The action's
+-   * GCancellable (fpi_device_get_cancellable) aborts the wait on cancel. */
+-  fpi_usb_transfer_submit (transfer, 0,
++  fpi_usb_transfer_submit (transfer, verify_interrupt_timeout_ms (ssm),
+                            fpi_device_get_cancellable (FP_DEVICE (self)),
+                            verify_interrupt_cb, ssm);
+ }
+@@ -770,6 +812,8 @@ verify_run_state (FpiSsm   *ssm,
+       break;
+ 
+     case VERIFY_LED_ON_RECV:
++      fpi_device_report_finger_status_changes (
++        dev, FP_FINGER_STATUS_NEEDED, FP_FINGER_STATUS_PRESENT);
+       fpi_ssm_next_state (ssm);
+       break;
+ 
+@@ -886,6 +930,8 @@ verify_run_state (FpiSsm   *ssm,
+       if (self->verify_recapture)
+         {
+           self->verify_recapture = FALSE;
++          fpi_device_report_finger_status_changes (
++            dev, FP_FINGER_STATUS_NEEDED, FP_FINGER_STATUS_PRESENT);
+           fpi_ssm_jump_to_state_delayed (ssm, VERIFY_BUILD_CAPTURE, 300);
+         }
+       else
+@@ -1109,12 +1155,17 @@ verify_ssm_done (FpiSsm   *ssm,
+ 
+   if (error)
+     {
+-      /* Cancelled while waiting for the finger (the screen was unlocked another
+-       * way, or the client went away): the sensor is still capturing with its LED
+-       * on, and the next open would fail calibration with status 0x0450. Stop the
+-       * capture first, then finish with the original error. */
++      /* Leave the sensor idle (capture stopped, match cleaned up, LED off) on
++       * cancel or any non-transport failure while TLS is still healthy, so the
++       * next open/match does not fail with status 0x0450 or 0x04fc. */
++      ValidityErrClass klass = validity_classify_error (error, TRUE);
++      gboolean should_abort =
++        g_cancellable_is_cancelled (fpi_device_get_cancellable (dev)) ||
++        klass == VALIDITY_ERR_CANCELLED ||
++        klass == VALIDITY_ERR_FATAL;
++
+       if (!self->verify_aborting && self->tls.secure_tx &&
+-          g_cancellable_is_cancelled (fpi_device_get_cancellable (dev)))
++          !self->tls.session_broken && should_abort)
+         {
+           FpiSsm *abort_ssm;
+ 
+@@ -1738,8 +1789,12 @@ delete_lookup_user (FpiSsm            *ssm,
+        * partition and reclaims the flash (del_record alone never compacts).
+        * Skip the reclaim if any get_user failed -- an undercount could erase a
+        * finger we simply could not read. */
++      /* Only schedule flash partition reclaim when flash writes are enabled;
++       * otherwise delete_ssm_done skips the erase and would leak an orphaned
++       * empty user record if delete_cleanups_recv skipped deleting it. */
+       self->delete_reclaim = (self->delete_scan_ok &&
+-                              self->delete_total_fingers == 1);
++                              self->delete_total_fingers == 1 &&
++                              validity_flash_writes_allowed ());
+       fpi_ssm_jump_to_state (ssm, DELETE_WRITE_ENABLE);
+       return;
+     }
+@@ -1842,6 +1897,15 @@ delete_write_enable (FpiSsm            *ssm,
+   gsize blob_len;
+   const guint8 *blob = validity_db_get_write_enable_blob (self, &blob_len);
+ 
++  if (!blob || blob_len == 0)
++    {
++      fp_warn ("delete: db_write_enable blob missing");
++      fpi_ssm_mark_failed (ssm,
++                           fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
++                                                     "Missing db_write_enable.bin"));
++      return;
++    }
++
+   vcsfw_tls_cmd_send (self, ssm, blob, blob_len, NULL);
+ }
+ 
+@@ -2163,6 +2227,14 @@ clear_run_state (FpiSsm   *ssm,
+       {
+         gsize blob_len;
+         const guint8 *blob = validity_db_get_write_enable_blob (self, &blob_len);
++        if (!blob || blob_len == 0)
++          {
++            fp_warn ("clear_storage: db_write_enable blob missing");
++            fpi_ssm_mark_failed (ssm,
++                                 fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
++                                                           "Missing db_write_enable.bin"));
++            break;
++          }
+         vcsfw_tls_cmd_send (self, ssm, blob, blob_len, NULL);
+       }
+       break;

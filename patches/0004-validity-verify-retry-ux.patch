@@ -1,5 +1,5 @@
 diff --git a/libfprint/drivers/validity/validity.h b/libfprint/drivers/validity/validity.h
-index f2e4d81..a0d32f9 100644
+index f2e4d810..f8d7ff02 100644
 --- a/libfprint/drivers/validity/validity.h
 +++ b/libfprint/drivers/validity/validity.h
 @@ -211,6 +211,8 @@ typedef enum {
@@ -20,31 +20,34 @@ index f2e4d81..a0d32f9 100644
    VERIFY_GET_MATCH_USER,       /* read the matched user record (cmd 0x4a) */
    VERIFY_GET_MATCH_USER_RECV,
    VERIFY_DONE,
-@@ -348,9 +348,10 @@ struct _FpiDeviceValidity
+@@ -348,9 +348,11 @@ struct _FpiDeviceValidity
    guint    enroll_reject_retries;   /* cumulative frame retries -- bounds broken-firmware loops */
    gint     enroll_reported;         /* highest completed_stages reported this action */
  
 -  /* Verify: retry state for empty/phantom captures (no finger down) */
 +  /* Verify: retry state for empty/phantom captures and repeated bad scans */
    guint    verify_capture_retries;
++  guint    verify_bad_scan_retries;
    gboolean verify_recapture;
 +  gboolean verify_bad_scan;
  
    /* Verify/identify cancelled while capturing: the capture is stopped (and the LED
     * turned off) before the action completes with the stored error, so the sensor
 diff --git a/libfprint/drivers/validity/validity_verify.c b/libfprint/drivers/validity/validity_verify.c
-index 55d8f77..2027506 100644
+index 55d8f77f..6f3eae61 100644
 --- a/libfprint/drivers/validity/validity_verify.c
 +++ b/libfprint/drivers/validity/validity_verify.c
-@@ -757,6 +757,7 @@ verify_run_state (FpiSsm   *ssm,
+@@ -756,7 +756,9 @@ verify_run_state (FpiSsm   *ssm,
+     {
      case VERIFY_LED_ON:
        self->verify_capture_retries = 0;
++      self->verify_bad_scan_retries = 0;
        self->verify_recapture = FALSE;
 +      self->verify_bad_scan = FALSE;
        /* The match decision must come from this attempt's get_match_result
         * alone; drop anything an earlier action left behind. */
        validity_verify_clear_match_state (self);
-@@ -802,11 +803,17 @@ verify_run_state (FpiSsm   *ssm,
+@@ -802,25 +804,40 @@ verify_run_state (FpiSsm   *ssm,
        /* Capture status: len(4) | x(2) | y(2) | w1(2) | w2(2) | error(4).
         * A real finger reports non-zero geometry and error==0. An empty
         * "phantom" capture (no finger on the sensor) reports x=0/y=0 and a
@@ -63,25 +66,48 @@ index 55d8f77..2027506 100644
          gboolean empty = TRUE;
 +        gboolean bad_finger_scan = FALSE;
  
-         if (self->cmd_response_data && self->cmd_response_len >= 16)
+-        if (self->cmd_response_data && self->cmd_response_len >= 16)
++        if (self->cmd_response_status != VCSFW_STATUS_OK ||
++            !self->cmd_response_data || self->cmd_response_len < 16)
            {
-@@ -818,7 +825,8 @@ verify_run_state (FpiSsm   *ssm,
-             guint32 err = d[12] | (d[13] << 8) | (d[14] << 16) | ((guint32) d[15] << 24);
-             fp_dbg ("Verify capture status: x=%u y=%u w1=%u w2=%u error=0x%08x",
-                     x, y, w1, w2, err);
+-            const guint8 *d = self->cmd_response_data;
+-            guint16 x   = d[4]  | (d[5] << 8);
+-            guint16 y   = d[6]  | (d[7] << 8);
+-            guint16 w1  = d[8]  | (d[9] << 8);
+-            guint16 w2  = d[10] | (d[11] << 8);
+-            guint32 err = d[12] | (d[13] << 8) | (d[14] << 16) | ((guint32) d[15] << 24);
+-            fp_dbg ("Verify capture status: x=%u y=%u w1=%u w2=%u error=0x%08x",
+-                    x, y, w1, w2, err);
 -            empty = (err != 0 || x == 0 || y == 0);
-+            empty = (x == 0 || y == 0);
-+            bad_finger_scan = (!empty && err != 0);
++            fp_warn ("Verify: get_prg_status failed (status=0x%04x, len=%" G_GSIZE_FORMAT ")",
++                     self->cmd_response_status, self->cmd_response_len);
++            fpi_ssm_mark_failed (ssm, fpi_device_error_new (FP_DEVICE_ERROR_PROTO));
++            break;
            }
  
++        {
++          const guint8 *d = self->cmd_response_data;
++          guint16 x   = d[4]  | (d[5] << 8);
++          guint16 y   = d[6]  | (d[7] << 8);
++          guint16 w1  = d[8]  | (d[9] << 8);
++          guint16 w2  = d[10] | (d[11] << 8);
++          guint32 err = d[12] | (d[13] << 8) | (d[14] << 16) | ((guint32) d[15] << 24);
++          fp_dbg ("Verify capture status: x=%u y=%u w1=%u w2=%u error=0x%08x",
++                  x, y, w1, w2, err);
++          empty = (x == 0 || y == 0);
++          bad_finger_scan = (!empty && err != 0);
++        }
++
          if (empty)
-@@ -831,6 +839,19 @@ verify_run_state (FpiSsm   *ssm,
+           {
+             /* No finger on the sensor yet. Re-arm and wait. Like every other
+@@ -831,9 +848,23 @@ verify_run_state (FpiSsm   *ssm,
              fp_dbg ("Verify: empty capture (no finger yet) -- re-arming (attempt %u)",
                      ++self->verify_capture_retries);
            }
 +        else if (bad_finger_scan)
 +          {
-+            if (++self->verify_capture_retries <= 1)
++            if (++self->verify_bad_scan_retries <= 1)
 +              {
 +                self->verify_recapture = TRUE;
 +                fp_dbg ("Verify: capture quality error -- retrying once");
@@ -95,7 +121,11 @@ index 55d8f77..2027506 100644
          else
            {
              self->verify_capture_retries = 0;
-@@ -848,8 +869,10 @@ verify_run_state (FpiSsm   *ssm,
++            self->verify_bad_scan_retries = 0;
+           }
+       }
+       fpi_ssm_next_state (ssm);
+@@ -848,8 +879,10 @@ verify_run_state (FpiSsm   *ssm,
  
      case VERIFY_CAPTURE_STOP_RECV:
        /* Cleanup status doesn't matter. If the last capture was empty (no
@@ -108,7 +138,7 @@ index 55d8f77..2027506 100644
        if (self->verify_recapture)
          {
            self->verify_recapture = FALSE;
-@@ -861,6 +884,21 @@ verify_run_state (FpiSsm   *ssm,
+@@ -861,6 +894,21 @@ verify_run_state (FpiSsm   *ssm,
          }
        break;
  
@@ -130,7 +160,7 @@ index 55d8f77..2027506 100644
      case VERIFY_MATCH_START:
        {
          gsize cmd_len;
-@@ -912,18 +950,6 @@ verify_run_state (FpiSsm   *ssm,
+@@ -912,18 +960,6 @@ verify_run_state (FpiSsm   *ssm,
        fpi_ssm_next_state (ssm);
        break;
  
@@ -149,7 +179,7 @@ index 55d8f77..2027506 100644
      case VERIFY_GET_MATCH_USER:
        verify_get_match_user (ssm, self);
        break;
-@@ -1093,6 +1119,25 @@ verify_ssm_done (FpiSsm   *ssm,
+@@ -1093,6 +1129,25 @@ verify_ssm_done (FpiSsm   *ssm,
        return;
      }
  

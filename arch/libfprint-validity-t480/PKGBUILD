@@ -5,7 +5,7 @@
 
 pkgname=libfprint-validity-t480
 pkgver=1.94.100
-pkgrel=1
+pkgrel=2
 pkgdesc="Library for fingerprint readers (with Validity 06cb:009a MR !626 + T480 fixes)"
 url="https://github.com/arprge/t480-libfprint-fingerprint"
 arch=(x86_64)
@@ -58,6 +58,7 @@ prepare() {
   git apply "$srcdir/t480-libfprint-fingerprint/patches/0002-libfprint-mr626-validity-t480.patch"
   git apply "$srcdir/t480-libfprint-fingerprint/patches/0003-validity-fast-probe.patch"
   git apply "$srcdir/t480-libfprint-fingerprint/patches/0004-validity-verify-retry-ux.patch"
+  git apply "$srcdir/t480-libfprint-fingerprint/patches/0005-validity-reliability-fixes.patch"
 }
 
 build() {

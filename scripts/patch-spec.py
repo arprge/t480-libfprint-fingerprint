@@ -17,6 +17,7 @@ PATCH_LINES = [
     "Patch101:       0002-libfprint-mr626-validity-t480.patch",
     "Patch102:       0003-validity-fast-probe.patch",
     "Patch103:       0004-validity-verify-retry-ux.patch",
+    "Patch104:       0005-validity-reliability-fixes.patch",
 ]
 
 WAKE_SOURCE_LINES = [

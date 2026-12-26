@@ -13,6 +13,7 @@ readonly -a PATCHES=(
     "0002-libfprint-mr626-validity-t480.patch"
     "0003-validity-fast-probe.patch"
     "0004-validity-verify-retry-ux.patch"
+    "0005-validity-reliability-fixes.patch"
 )
 
 # shellcheck source=scripts/lib-aerynos.sh
@@ -316,6 +317,7 @@ main() {
         "$ROOT_DIR/patches/0002-libfprint-mr626-validity-t480.patch" \
         "$ROOT_DIR/patches/0003-validity-fast-probe.patch" \
         "$ROOT_DIR/patches/0004-validity-verify-retry-ux.patch" \
+        "$ROOT_DIR/patches/0005-validity-reliability-fixes.patch" \
         "$TOPDIR/recipe/pkg/"
 
     patch_args=(--tag "$RELEASE_TAG" --release "$target_release")

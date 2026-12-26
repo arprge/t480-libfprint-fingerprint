@@ -1,7 +1,7 @@
 pkgbase = libfprint-validity-t480
 	pkgdesc = Library for fingerprint readers (with Validity 06cb:009a MR !626 + T480 fixes)
 	pkgver = 1.94.100
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/arprge/t480-libfprint-fingerprint
 	arch = x86_64
 	groups = fprint

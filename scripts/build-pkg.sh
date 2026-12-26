@@ -13,6 +13,7 @@ readonly -a PATCHES=(
     "0002-libfprint-mr626-validity-t480.patch"
     "0003-validity-fast-probe.patch"
     "0004-validity-verify-retry-ux.patch"
+    "0005-validity-reliability-fixes.patch"
 )
 
 INSTALL_DEPS=0

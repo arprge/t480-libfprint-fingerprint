@@ -1,11 +1,10 @@
 # t480-libfprint-fingerprint
 
-Native `libfprint` + stock `fprintd` packaging for the Synaptics 06cb:009a fingerprint reader on Fedora/AerynOS/Arch Linux (tested on ThinkPad T480 using fedora and arch(btw); should work on T480s, X1C6, X280, T580, etc)
+Native libfprint + fprintd packages for the Synaptics 06cb:009a fingerprint reader on Fedora, AerynOS, and Arch Linux. Tested on a ThinkPad T480 (Fedora and Arch (btw)); should work on T480s, X1C6, X280, T580, and similar models.
 
-Didn't like running `python-validity` + `open-fprintd` as a background Python daemon, so this packages [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626), [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint), a few local reliability fixes (`patches/0003`–`0005` for fast probe, verify/enroll retries, and sensor cleanup), and S3 wake fixes into native RPM/stone/pacman packages. `fprintd` only runs on demand over D-Bus and the sensor sleeps and wakes with the laptop.
+Instead of running python-validity and open-fprintd as a background Python daemon, this builds native packages from [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626), [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint), a few local reliability patches (`0003`–`0005`), and S3 wake fixes. Unlike validity fprintd only runs on demand over D-Bus and the sensor actually suspends with the laptop
 
-No proprietary blobs are stored in this repo — they're generated and verified locally (see [`BLOBS.md`](BLOBS.md)).
-
+No proprietary blobs are stored in the repo — they're downloaded and verified locally during install. See [BLOBS.md](BLOBS.md) 
 ## Install
 
 ```bash
@@ -14,52 +13,52 @@ cd t480-libfprint-fingerprint
 ./install.sh --install-deps
 ```
 
-`install.sh` auto-detects your distro (`--dry-run` to preview first):
+The installer detects your distro (add `--dry-run` to preview what it'll do). On Fedora it builds a patched libfprint RPM, enables fingerprint auth via authselect, and pins it with dnf versionlock. On AerynOS it builds .stone packages (including a data package so blobs survive atomic updates) in a local moss repo. On Arch it builds libfprint-validity-t480 and libfprint-validity-t480-data from [arch/](arch/), installs fprintd, and enables pam_fprintd in sudo and polkit-1
 
-- **Fedora**: builds a patched `libfprint` RPM, installs it with `fprintd` + `fprintd-pam`, enables 'with-fingerprint' via authselect, and pins it with dnf versionlock
-- **AerynOS**: builds patched `.stone` packages (plus a `libfprint-validity-data` `.stone` so blobs survive `moss` atomic swaps), registers a local priority-100 `moss` repo, and sets up PAM for sudo/polkit-1
-- **Arch Linux** (and derivatives; run as a normal user, not root): builds and installs libfprint-validity-t480 (`provides`/`conflicts` `libfprint`) and libfprint-validity-t480-data from [`arch/`](arch/), installs fprintd, and adds `pam_fprintd.so` to `/etc/pam.d/sudo` & polkit-1.
+Run it as a normal user on Arch, not root
 
-If you prefer plain `makepkg`:
+If you'd rather just run makepkg yourself on Arch:
 
 ```bash
 (cd arch/libfprint-validity-t480 && makepkg -si)
 (cd arch/libfprint-validity-t480-data && makepkg -si)
 ```
 
-For a fresh/uninitialized sensor (never paired before), pass `--init-sensor` once:
+If your sensor has never been paired before, pass `--init-sensor` once:
 
 ```bash
 ./install.sh --install-deps --init-sensor
 ```
 
-Then enroll:
+## Enroll
 
 ```bash
 fprintd-enroll
 fprintd-verify
 ```
-===
-If you're coming from `python-validity`, reinstalling, or switching distros, old prints left on the sensor chip can make `fprintd-verify` fail with `verify-no-match` even when the reader recognizes your finger (the chip matches an old record that doesn't line up with `/var/lib/fprint/`). Wipe the DB slots without touching pairing and enroll fresh --- :
+
+Tilt and shift your finger slightly between taps during a single enroll so it matches more reliably. Only enroll each physical finger once — if you register the same finger under two different names, fprintd rejects duplicates and `fprintd-verify` gets confused by competing slots
+
+---
+
+### Coming from python-validity or another distro?
+
+Old prints left on the sensor chip won't line up with `/var/lib/fprint/`, so `fprintd-verify` will say `verify-no-match` even when the reader recognizes your finger. Clear the DB slots (this doesn't touch pairing) and enroll again:
 
 ```bash
 sudo ./tools/clear-db.sh "$USER"
 fprintd-enroll
 ```
 
-Enroll each finger once. Don't enroll the same physical finger under two different names (for example both `right-index-finger` and `right-middle-finger`): `fprintd` blocks duplicate prints, and two slots for the same finger confuse `fprintd-verify`. For better accuracy, shift and tilt your finger slightly between taps during a single `fprintd-enroll` run.
+---
 
 ## Wake fixes
 
-Three small files are bundled into the `libfprint` package under `/usr/lib/` (pass `--no-wake-fixes` to skip):
-
-- `61-validity-no-persist.rules` → forces clean USB re-enumeration on wake (`power/persist=0`).
-- `fprintd-reset` → stops stale `fprintd` on resume so D-Bus spawns a fresh one.
-- `10-wait-usb.conf` → waits briefly (up to 1s) for `06cb:009a` to reappear after resume.
+Three small files get bundled into the libfprint package under `/usr/lib/` (pass `--no-wake-fixes` to skip them): a udev rule (`61-validity-no-persist.rules`) that sets `power/persist=0` so USB re-enumerates cleanly on wake, a sleep hook (`fprintd-reset`) that stops stale fprintd on resume, and a drop-in (`10-wait-usb.conf`) that waits up to 1s for the sensor to show back up
 
 ## Updating
 
-CI builds weekly against Fedora, AerynOS, and Arch, and auto-merges upstream patch sync PRs when all three pass. Locally:
+CI builds and checks weekly against Fedora, AerynOS, and Arch, and merges upstream patch syncs when all three pass. Update locally:
 
 ```bash
 ./scripts/update-patches.sh --check   # --target fedora|aerynos|arch|upstream
@@ -69,10 +68,10 @@ CI builds weekly against Fedora, AerynOS, and Arch, and auto-merges upstream pat
 ## Rollback
 
 ```bash
-./uninstall.sh               # back to stock libfprint, keeps runtime blobs
-./uninstall.sh --purge-data  # removes everything
+./uninstall.sh               # back to stock libfprint, keeps blobs
+./uninstall.sh --purge-data  # remove everything
 ```
 
 ## Credits
 
-All the real driver work is from [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626), [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint), and [uunicorn/python-validity](https://github.com/uunicorn/python-validity). Licensed under LGPL-2.1-or-later.
+All the real driver work is from [libfprint MR !626](https://gitlab.freedesktop.org/libfprint/libfprint/-/merge_requests/626), [handyman0/t480-fingerprint](https://github.com/handyman0/t480-fingerprint), and [uunicorn/python-validity](https://github.com/uunicorn/python-validity) and couple of patches from me. LGPL-2.1-or-later
